@@ -1,0 +1,34 @@
+# Contributing
+
+## Setup
+
+```sh
+nvm use                # Node 22 (.nvmrc)
+npm install            # also wires .githooks via the prepare script
+docker compose up -d   # local Postgres
+cp env.example .env
+npm run db:migrate
+```
+
+Run things: `npm run api`, `npm run worker`, `npm run test:watch`.
+
+## The bar for merging
+
+1. **CI green** — `npm run check` (typecheck, oxlint + eslint, knip, prettier,
+   full tests with coverage ratchets) plus commitlint. Branch protection
+   should require both jobs in `.github/workflows/ci.yml`.
+2. **Tests ride with behavior** — any behavior change carries its tests in the
+   same PR. New SQL means new pglite tests (db/ is gated at 100% per file).
+3. **No ratchet lowered, no rule suppressed** — see docs/adr/0003. If
+   something is genuinely untestable wiring, pull the logic out and exclude
+   the shell with a written justification in vitest.config.ts.
+4. **The PR body is the durable record** — decisions, verified facts, measured
+   numbers. Long-lived constraints get an ADR.
+
+## Conventions
+
+- Conventional commits (`feat:`, `fix:`, `chore:`, ...) — enforced by the
+  commit-msg hook locally and commitlint in CI.
+- The pre-push hook runs `check:fast`; bypass in emergencies with
+  `git push --no-verify` (CI still gates).
+- Import order, formatting: autofixed — `npm run lint:fix && npm run format`.

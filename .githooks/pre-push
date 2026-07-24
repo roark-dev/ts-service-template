@@ -1,0 +1,21 @@
+#!/bin/sh
+# Pre-push gate: fast local feedback — typecheck, oxlint + eslint, knip,
+# prettier, and the tests AFFECTED by the diff vs origin/main
+# (vitest --changed; no coverage). The full suite and coverage ratchets run in
+# CI only.
+#
+# This hook is convenience, not the enforcement — that lives server-side in
+# branch protection + .github/workflows/ci.yml.
+# Emergency bypass: git push --no-verify
+#
+# Wired up automatically on `npm install` via the package.json "prepare"
+# script (git config core.hooksPath .githooks).
+set -e
+# vitest --changed silently runs ZERO tests if the ref doesn't resolve (it
+# swallows git's error) — fail loudly instead.
+git rev-parse --verify --quiet origin/main >/dev/null || {
+  echo "pre-push: origin/main not found — cannot scope affected tests; run 'git fetch origin main' or push with --no-verify" >&2
+  exit 1
+}
+echo "pre-push: running npm run check:fast (bypass with git push --no-verify)"
+npm run check:fast

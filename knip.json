@@ -1,0 +1,16 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "project": ["src/**/*.ts"],
+  // pino-pretty is a DEV-ONLY transport, opt-in behind LOG_PRETTY and never
+  // bundled into the --omit=dev prod image. src/shared/logger.ts names it only
+  // as the string 'pino-pretty' (a pino transport target), which knip cannot
+  // resolve to the devDependency — so it must stay ignored to avoid a false
+  // "unused dependency" report. It is NOT runtime-reachable in prod.
+  "ignoreDependencies": ["pino-pretty"],
+  // src/oxlint-guardrails.test.ts passes `-c .oxlintrc.json` to the oxlint
+  // CLI; knip parses the argument as an import specifier and can't resolve it.
+  "ignoreUnresolved": [".oxlintrc.json"],
+  // Exported TYPES used in the same file are seams for future consumers.
+  // Exported VALUES used only in-file stay flagged as dead exports.
+  "ignoreExportsUsedInFile": { "interface": true, "type": true }
+}

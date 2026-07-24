@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Oxlint is an ADDITIVE layer in front of ESLint (see package.json "lint").
+  // It exists for the oxc "plausible but wrong code" detectors (missing-throw,
+  // const-comparisons, bad-min-max-func, ...) that have no ESLint equivalent,
+  // plus a few bans ESLint doesn't carry. It does NOT replace the ESLint
+  // config: typed rules, no-restricted-syntax guardrails, and the domain
+  // purity boundary live in eslint.config.mjs and are probe-tested there.
+  // This layer is probe-tested the same way: src/oxlint-guardrails.test.ts.
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "rules": {
+    // O(n^2) accumulator spreads — quadratic blowups hide in innocent reduces.
+    "oxc/no-accumulating-spread": "error",
+    // A blanket disable comment would silence every guardrail at once; disable
+    // comments must name the rules they suppress.
+    "unicorn/no-abusive-eslint-disable": "error",
+    // No dynamic code execution, anywhere.
+    "no-eval": "error",
+    "no-new-func": "error",
+    // Logging goes through pino (structured, shippable) — never console.
+    "no-console": "error"
+  },
+  "ignorePatterns": ["dist", "coverage", ".stryker-tmp", "reports", "src/infra/db/migrations"]
+}

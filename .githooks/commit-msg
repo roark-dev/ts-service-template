@@ -1,0 +1,5 @@
+#!/bin/sh
+# Conventional-commit gate (commitlint.config.mjs). CI re-checks the PR's
+# commit range, so this hook is fast local feedback, not the enforcement.
+# Emergency bypass: git commit --no-verify
+npx --no-install commitlint --edit "$1"

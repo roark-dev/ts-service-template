@@ -1,0 +1,7 @@
+dist
+coverage
+node_modules
+.stryker-tmp
+reports
+src/infra/db/migrations
+package-lock.json

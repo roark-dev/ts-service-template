@@ -1,0 +1,138 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { TaskRepo } from '../../app/task-service.js';
+import { createMigratedTestDb, type TestDb } from './pglite.testing.js';
+import { tasks } from './schema.js';
+import { createTaskRepo, requireRow } from './task-repo.js';
+
+let testDb: TestDb;
+let repo: TaskRepo;
+
+beforeAll(async () => {
+  testDb = await createMigratedTestDb();
+  repo = createTaskRepo(testDb.db);
+});
+
+beforeEach(async () => {
+  await testDb.db.delete(tasks);
+});
+
+afterAll(async () => {
+  await testDb.close();
+});
+
+const T0 = 1_750_000_000_000;
+
+describe('requireRow', () => {
+  it('returns the single row and throws on an empty set (driver-bug guard)', () => {
+    expect(requireRow(['only'])).toBe('only');
+    expect(() => requireRow([])).toThrow(/expected exactly one returned row/);
+  });
+});
+
+describe('insert', () => {
+  it('persists a row and returns it with a db-assigned id and ms timestamps', async () => {
+    const task = await repo.insert({
+      title: 'write the repo test',
+      status: 'pending',
+      createdAtMs: T0,
+      updatedAtMs: T0,
+    });
+    expect(task.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(task.title).toBe('write the repo test');
+    expect(task.status).toBe('pending');
+    expect(task.createdAtMs).toBe(T0);
+    expect(task.updatedAtMs).toBe(T0);
+  });
+});
+
+describe('getById', () => {
+  it('round-trips an inserted task and returns undefined for a missing id', async () => {
+    const inserted = await repo.insert({
+      title: 'find me',
+      status: 'pending',
+      createdAtMs: T0,
+      updatedAtMs: T0,
+    });
+    await expect(repo.getById(inserted.id)).resolves.toEqual(inserted);
+    await expect(repo.getById('00000000-0000-4000-8000-000000000000')).resolves.toBeUndefined();
+  });
+});
+
+describe('list', () => {
+  it('orders by creation time and honors the limit', async () => {
+    await repo.insert({
+      title: 'second',
+      status: 'pending',
+      createdAtMs: T0 + 10,
+      updatedAtMs: T0 + 10,
+    });
+    await repo.insert({ title: 'first', status: 'pending', createdAtMs: T0, updatedAtMs: T0 });
+    await repo.insert({
+      title: 'third',
+      status: 'pending',
+      createdAtMs: T0 + 20,
+      updatedAtMs: T0 + 20,
+    });
+    const titles = (await repo.list(2)).map((t) => t.title);
+    expect(titles).toEqual(['first', 'second']);
+  });
+});
+
+describe('setStatus', () => {
+  it('updates status and updatedAt, leaving createdAt untouched', async () => {
+    const inserted = await repo.insert({
+      title: 'move me',
+      status: 'pending',
+      createdAtMs: T0,
+      updatedAtMs: T0,
+    });
+    const updated = await repo.setStatus(inserted.id, 'in_progress', T0 + 500);
+    expect(updated).toEqual({
+      ...inserted,
+      status: 'in_progress',
+      updatedAtMs: T0 + 500,
+    });
+  });
+
+  it('returns undefined for a missing id', async () => {
+    await expect(
+      repo.setStatus('00000000-0000-4000-8000-000000000000', 'done', T0),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe('cancelStalePending', () => {
+  it('cancels only pending rows created strictly before the cutoff', async () => {
+    const stale = await repo.insert({
+      title: 'stale pending',
+      status: 'pending',
+      createdAtMs: T0 - 1,
+      updatedAtMs: T0 - 1,
+    });
+    const fresh = await repo.insert({
+      title: 'fresh pending',
+      status: 'pending',
+      createdAtMs: T0,
+      updatedAtMs: T0,
+    });
+    const staleButDone = await repo.insert({
+      title: 'stale but done',
+      status: 'done',
+      createdAtMs: T0 - 1,
+      updatedAtMs: T0 - 1,
+    });
+
+    await expect(repo.cancelStalePending(T0, T0 + 100)).resolves.toBe(1);
+
+    await expect(repo.getById(stale.id)).resolves.toMatchObject({
+      status: 'canceled',
+      updatedAtMs: T0 + 100,
+    });
+    await expect(repo.getById(fresh.id)).resolves.toMatchObject({ status: 'pending' });
+    await expect(repo.getById(staleButDone.id)).resolves.toMatchObject({ status: 'done' });
+  });
+
+  it('returns 0 when nothing qualifies', async () => {
+    await expect(repo.cancelStalePending(T0, T0)).resolves.toBe(0);
+  });
+});

@@ -1,0 +1,371 @@
+/**
+ * Guardrail tests for the ESLint config itself.
+ *
+ * Flat-config semantics are a trap: when two config blocks match the same file
+ * and both configure the same rule, the LATER block's options REPLACE the
+ * earlier one's — they do not merge. A refactor can silently drop a ban with
+ * every other check still green. These tests lint adversarial probe files
+ * through the REAL config and assert every ban actually fires, so the config
+ * cannot quietly lose a guardrail.
+ *
+ * Probes are written to disk (typed linting requires files inside the tsconfig
+ * project) and removed afterwards. If a crashed run leaves them behind, lint
+ * and typecheck fail loudly on the probe paths — they cannot linger silently.
+ */
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ESLint } from 'eslint';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const SRC_PROBES = path.join(ROOT, 'src', '__lint-probes__');
+const DOMAIN_PROBES = path.join(ROOT, 'src', 'domain', '__lint-probes__');
+const DB_PROBES = path.join(ROOT, 'src', 'infra', 'db', '__lint-probes__');
+const PROBE_DIRS = [SRC_PROBES, DOMAIN_PROBES, DB_PROBES];
+
+const probeFiles: Record<string, string> = {
+  [path.join(SRC_PROBES, 'env.ts')]: 'export const env = process.env.DATABASE_URL;',
+  [path.join(SRC_PROBES, 'randomness.ts')]: 'export const rand = Math.random();',
+  // Wall-clock reads only via src/shared/clock.ts.
+  [path.join(SRC_PROBES, 'wallclock.ts')]: [
+    'export const now = Date.now();',
+    'export const d = new Date();',
+  ].join('\n'),
+  // Phantom-dependency ban: production code may only import declared runtime
+  // dependencies. 'eslint' is a devDependency — allowed in tests and config,
+  // banned in src/** production files (a transitively-present package would
+  // resolve locally, then break in the production container).
+  [path.join(SRC_PROBES, 'phantom-dep.ts')]: [
+    "import { ESLint } from 'eslint';",
+    'export const used = { ESLint };',
+  ].join('\n'),
+  // Deterministic import order: builtins before external packages.
+  [path.join(SRC_PROBES, 'import-order.ts')]: [
+    "import { z } from 'zod';",
+    "import path from 'node:path';",
+    'export const used = { z, path };',
+  ].join('\n'),
+  // Suppression hygiene: a disable directive that suppresses nothing is an
+  // error — stale suppressions can't accumulate and mask future violations.
+  [path.join(SRC_PROBES, 'unused-disable.ts')]: [
+    '// eslint-disable-next-line no-console',
+    'export const noViolationHere = 1;',
+  ].join('\n'),
+  // No unsafe `as` assertions.
+  [path.join(SRC_PROBES, 'unsafe-assert.ts')]: [
+    'const value: unknown = {};',
+    'export const narrowed = value as { a: number };',
+  ].join('\n'),
+  // Import cycles are detected. Named value imports on purpose: no-cycle
+  // skips bare side-effect imports (upstream import-x quirk).
+  [path.join(SRC_PROBES, 'cycle-a.ts')]: [
+    "import { b } from './cycle-b.js';",
+    'export const a: number = b;',
+  ].join('\n'),
+  [path.join(SRC_PROBES, 'cycle-b.ts')]: [
+    "import { a } from './cycle-a.js';",
+    'export const b = 2;',
+    'export const useA = (): number => a;',
+  ].join('\n'),
+  // domain/ purity — no package/node imports, no internal escapes, no ambient
+  // side-effect globals.
+  [path.join(DOMAIN_PROBES, 'impure.ts')]: [
+    "import { readFileSync } from 'node:fs';",
+    "import express from 'express';",
+    "import { loadConfig } from '../../shared/config.js';",
+    "export const p = fetch('https://example.com');",
+    'export const t = setTimeout(() => undefined, 1);',
+    'export const used = { readFileSync, express, loadConfig };',
+  ].join('\n'),
+  // Relative imports within domain/ stay allowed.
+  [path.join(DOMAIN_PROBES, 'pure.ts')]: [
+    "import type { Task } from '../task.js';",
+    'export type Probe = Task;',
+  ].join('\n'),
+  // Domain TESTS may import test tooling (vitest) but still must not escape
+  // into other layers — nor reach for SQL clients. Written mid-run, so
+  // vitest's own collection (done at startup) never picks it up as a test file.
+  [path.join(DOMAIN_PROBES, 'escape.test.ts')]: [
+    "import pg from 'pg';",
+    "import { describe } from 'vitest';",
+    "import { loadConfig } from '../../shared/config.js';",
+    'export const used = { describe, loadConfig, pg };',
+  ].join('\n'),
+  // SQL confinement: raw SQL clients and the ORM are banned outside db/
+  // modules, so every query lives under the coverage-thresholded glob
+  // (vitest.config.ts).
+  [path.join(SRC_PROBES, 'sql-outside-db.ts')]: [
+    "import { PGlite } from '@electric-sql/pglite';",
+    "import { getTableColumns } from 'drizzle-orm';",
+    "import { drizzle } from 'drizzle-orm/pglite';",
+    "import pg from 'pg';",
+    'export const used = { PGlite, getTableColumns, drizzle, pg };',
+  ].join('\n'),
+  // ...and stay allowed inside db/ modules (the exemption works).
+  [path.join(DB_PROBES, 'sql-inside-db.ts')]: [
+    "import { getTableColumns } from 'drizzle-orm';",
+    "import pg from 'pg';",
+    'export const used = { getTableColumns, pg };',
+  ].join('\n'),
+  // Test-support isolation: production code must not import *.testing.ts
+  // modules (they carry dev-only test deps like pglite).
+  [path.join(SRC_PROBES, 'testing-import.ts')]: [
+    "import { createMigratedTestDb } from '../infra/db/pglite.testing.js';",
+    'export const used = { createMigratedTestDb };',
+  ].join('\n'),
+  // parseInt(x)||default / Number.parseInt(x)||default / Number(x)||default
+  // silently replace an explicit 0 with the default. The Number.isFinite
+  // ternary on the last line is the safe replacement and must NOT fire.
+  [path.join(SRC_PROBES, 'numeric-falsy.ts')]: [
+    "export const viaNumberParseInt = Number.parseInt('5', 10) || 10;",
+    "export const viaGlobalParseInt = parseInt('5', 10) || 10;",
+    "export const viaNumber = Number('5') || 10;",
+    "const raw = Number.parseInt('5', 10);",
+    'export const safeTernary = Number.isFinite(raw) ? raw : 10;',
+  ].join('\n'),
+  // Bare `new pg.Pool(...)` / `new Pool(...)` are confined to the shared
+  // factory; calling the factory itself (createPgPool) must NOT fire.
+  [path.join(DB_PROBES, 'pool-ban.ts')]: [
+    "import pg, { Pool } from 'pg';",
+    "import { createPgPool } from '../../../shared/db/pg-pool-factory.js';",
+    "export const badDefaultImport = new pg.Pool({ connectionString: 'x' });",
+    "export const badNamedImport = new Pool({ connectionString: 'x' });",
+    "export const good = createPgPool({ connectionString: 'x' });",
+  ].join('\n'),
+  // fetch(url) with no options argument at all can never carry a signal;
+  // fetch(url, { signal }) — a real 2-argument call — must NOT fire.
+  [path.join(SRC_PROBES, 'fetch-signal.ts')]: [
+    "export const bad = fetch('https://example.com');",
+    "export const good = fetch('https://example.com', { signal: new AbortController().signal });",
+  ].join('\n'),
+  // Flat-config regression guard: the fetch-signal block is the LAST (most
+  // specific) block in the no-restricted-syntax chain for production files, so
+  // it is the one place a future edit that trims a spread — e.g. forgetting
+  // `...restrictedSyntaxWallClockBase` — would silently un-ban Date.now/
+  // numeric-falsy/pg.Pool in production code with every OTHER probe still
+  // green. This probe re-asserts all composed-in bans actually fire in a
+  // production-scoped file.
+  [path.join(SRC_PROBES, 'baseline-still-banned.ts')]: [
+    "import pg from 'pg';",
+    'export const now = Date.now();',
+    'export const d = new Date();',
+    "export const viaParseInt = Number.parseInt('5', 10) || 10;",
+    "export const pool = new pg.Pool({ connectionString: 'x' });",
+    "const raw = Number.parseInt('5', 10);",
+    'export const safe = Number.isFinite(raw) ? raw : 10;',
+  ].join('\n'),
+};
+
+let resultsByFile: Map<string, ESLint.LintResult>;
+
+function messagesFor(filePath: string, ruleId: string): number {
+  const result = resultsByFile.get(filePath);
+  if (!result) throw new Error(`no lint result for ${filePath}`);
+  return result.messages.filter((m) => m.ruleId === ruleId).length;
+}
+
+/** The 1-based source lines a given rule fired on, ascending. */
+function linesFor(filePath: string, ruleId: string): number[] {
+  const result = resultsByFile.get(filePath);
+  if (!result) throw new Error(`no lint result for ${filePath}`);
+  return result.messages
+    .filter((m) => m.ruleId === ruleId)
+    .map((m) => m.line)
+    .toSorted((a, b) => a - b);
+}
+
+beforeAll(async () => {
+  for (const dir of PROBE_DIRS) {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+  }
+  for (const [file, content] of Object.entries(probeFiles)) {
+    writeFileSync(file, `${content}\n`);
+  }
+
+  const eslint = new ESLint({ cwd: ROOT });
+  const targets = [
+    ...Object.keys(probeFiles),
+    // The real files the exemptions exist for must stay clean under the rules.
+    path.join(ROOT, 'src', 'shared', 'config.ts'),
+    path.join(ROOT, 'src', 'shared', 'clock.ts'),
+    path.join(ROOT, 'src', 'shared', 'db', 'pg-pool-factory.ts'),
+  ];
+  const results = await eslint.lintFiles(targets);
+  resultsByFile = new Map(results.map((r) => [r.filePath, r]));
+}, 240_000); // full-config typed lint pass; generous ceiling for slow CI boxes.
+
+afterAll(() => {
+  for (const dir of PROBE_DIRS) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('randomness ban (src/**)', () => {
+  it('bans Math.random', () => {
+    expect(
+      messagesFor(path.join(SRC_PROBES, 'randomness.ts'), 'no-restricted-properties'),
+    ).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('config hygiene', () => {
+  it('bans process.env outside src/shared/config.ts', () => {
+    expect(messagesFor(path.join(SRC_PROBES, 'env.ts'), 'no-restricted-properties')).toBe(1);
+  });
+  it('leaves the real config.ts clean (exemption works)', () => {
+    const result = resultsByFile.get(path.join(ROOT, 'src', 'shared', 'config.ts'));
+    expect(result?.messages).toEqual([]);
+  });
+});
+
+describe('determinism: wall clock only via clock.ts', () => {
+  it('bans Date.now() and new Date() elsewhere in src/**', () => {
+    expect(messagesFor(path.join(SRC_PROBES, 'wallclock.ts'), 'no-restricted-syntax')).toBe(2);
+  });
+  it('leaves the real clock.ts clean (exemption works)', () => {
+    const result = resultsByFile.get(path.join(ROOT, 'src', 'shared', 'clock.ts'));
+    expect(result?.messages).toEqual([]);
+  });
+});
+
+describe('no silent escape hatches', () => {
+  it('bans unsafe type assertions', () => {
+    expect(
+      messagesFor(
+        path.join(SRC_PROBES, 'unsafe-assert.ts'),
+        '@typescript-eslint/no-unsafe-type-assertion',
+      ),
+    ).toBeGreaterThanOrEqual(1);
+  });
+  it('detects import cycles', () => {
+    expect(
+      messagesFor(path.join(SRC_PROBES, 'cycle-a.ts'), 'import-x/no-cycle'),
+    ).toBeGreaterThanOrEqual(1);
+  });
+  it('bans devDependency imports from production src files', () => {
+    expect(
+      messagesFor(path.join(SRC_PROBES, 'phantom-dep.ts'), 'import-x/no-extraneous-dependencies'),
+    ).toBeGreaterThanOrEqual(1);
+  });
+  it('enforces deterministic import order', () => {
+    expect(
+      messagesFor(path.join(SRC_PROBES, 'import-order.ts'), 'import-x/order'),
+    ).toBeGreaterThanOrEqual(1);
+  });
+  it('reports unused disable directives as errors', () => {
+    const result = resultsByFile.get(path.join(SRC_PROBES, 'unused-disable.ts'));
+    const unused = (result?.messages ?? []).filter((m) =>
+      m.message.includes('Unused eslint-disable directive'),
+    );
+    expect(unused.length).toBeGreaterThanOrEqual(1);
+    expect(unused[0]?.severity).toBe(2); // 2 = error, not warning
+  });
+});
+
+describe('domain/ purity boundary', () => {
+  const impure = path.join(DOMAIN_PROBES, 'impure.ts');
+  it('bans node builtins, packages, and internal escapes (fs, express, shared/)', () => {
+    expect(messagesFor(impure, 'no-restricted-imports')).toBeGreaterThanOrEqual(3);
+  });
+  it('bans ambient side-effect globals (fetch, setTimeout)', () => {
+    expect(messagesFor(impure, 'no-restricted-globals')).toBeGreaterThanOrEqual(2);
+  });
+  it('allows relative imports within domain/', () => {
+    expect(messagesFor(path.join(DOMAIN_PROBES, 'pure.ts'), 'no-restricted-imports')).toBe(0);
+  });
+  it('domain tests may import vitest but still cannot escape to shared/ or SQL', () => {
+    // Exactly two violations: the shared/ escape and the pg import. The
+    // vitest import is allowed.
+    expect(messagesFor(path.join(DOMAIN_PROBES, 'escape.test.ts'), 'no-restricted-imports')).toBe(
+      2,
+    );
+  });
+});
+
+describe('SQL confinement: queries only in db/ modules', () => {
+  it('bans pg / drizzle-orm / pglite imports outside src/**/db/**', () => {
+    expect(
+      messagesFor(path.join(SRC_PROBES, 'sql-outside-db.ts'), 'no-restricted-imports'),
+    ).toBeGreaterThanOrEqual(4);
+  });
+  it('allows them inside db/ modules (exemption works)', () => {
+    expect(messagesFor(path.join(DB_PROBES, 'sql-inside-db.ts'), 'no-restricted-imports')).toBe(0);
+  });
+});
+
+describe('test-support isolation: *.testing.ts is for tests only', () => {
+  it('bans a production file importing a .testing module', () => {
+    expect(
+      messagesFor(path.join(SRC_PROBES, 'testing-import.ts'), 'no-restricted-imports'),
+    ).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('numeric-falsy env-parse footgun ban', () => {
+  const file = path.join(SRC_PROBES, 'numeric-falsy.ts');
+  it('bans Number.parseInt(x)||, parseInt(x)||, and Number(x)|| default patterns', () => {
+    expect(linesFor(file, 'no-restricted-syntax')).toEqual([1, 2, 3]);
+  });
+  it('allows the safe Number.isFinite ternary replacement', () => {
+    const result = resultsByFile.get(file);
+    const onLine5 = (result?.messages ?? []).filter(
+      (m) => m.ruleId === 'no-restricted-syntax' && m.line === 5,
+    );
+    expect(onLine5).toEqual([]);
+  });
+});
+
+describe('pg.Pool confined to the shared factory', () => {
+  const file = path.join(DB_PROBES, 'pool-ban.ts');
+  it('bans both new pg.Pool(...) and new Pool(...) outside the factory', () => {
+    expect(linesFor(file, 'no-restricted-syntax')).toEqual([3, 4]);
+  });
+  it('allows calling the factory itself (createPgPool)', () => {
+    const result = resultsByFile.get(file);
+    const onLine5 = (result?.messages ?? []).filter(
+      (m) => m.ruleId === 'no-restricted-syntax' && m.line === 5,
+    );
+    expect(onLine5).toEqual([]);
+  });
+  it('the real factory module is clean under the rule (it is the one exemption)', () => {
+    expect(
+      messagesFor(
+        path.join(ROOT, 'src', 'shared', 'db', 'pg-pool-factory.ts'),
+        'no-restricted-syntax',
+      ),
+    ).toBe(0);
+  });
+});
+
+describe('fetch(...) without an AbortSignal', () => {
+  const file = path.join(SRC_PROBES, 'fetch-signal.ts');
+  it('bans a bare fetch(url) call with no options argument at all', () => {
+    expect(linesFor(file, 'no-restricted-syntax')).toEqual([1]);
+  });
+  it('allows a real 2-argument fetch(url, { signal }) call', () => {
+    const result = resultsByFile.get(file);
+    const onLine2 = (result?.messages ?? []).filter(
+      (m) => m.ruleId === 'no-restricted-syntax' && m.line === 2,
+    );
+    expect(onLine2).toEqual([]);
+  });
+});
+
+describe('flat-config regression guard: re-spread baselines still fire in the narrowest block', () => {
+  it('wall-clock, numeric-falsy, and pg.Pool bans all still fire in a production-scoped file', () => {
+    const file = path.join(SRC_PROBES, 'baseline-still-banned.ts');
+    // Date.now() (line 2), new Date() (line 3), Number.parseInt(...)|| (line
+    // 4), and new pg.Pool(...) (line 5) — exactly these four, proving every
+    // re-spread baseline survived composition down to the last block.
+    expect(linesFor(file, 'no-restricted-syntax')).toEqual([2, 3, 4, 5]);
+  });
+  it('a bare Number.parseInt(...) with no || and the Number.isFinite ternary are both left alone', () => {
+    const file = path.join(SRC_PROBES, 'baseline-still-banned.ts');
+    const onLines6and7 = (resultsByFile.get(file)?.messages ?? []).filter(
+      (m) => m.ruleId === 'no-restricted-syntax' && (m.line === 6 || m.line === 7),
+    );
+    expect(onLines6and7).toEqual([]);
+  });
+});
