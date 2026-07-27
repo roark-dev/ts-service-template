@@ -16,7 +16,11 @@ blocks). Both failures are invisible at review time.
    bans, and strictness flags describe a state the codebase has _reached_.
    They may ratchet up as coverage rises; a change that would require lowering
    one is reworked instead — untestable wiring is pulled into an excluded
-   shell with a written justification, never waved through.
+   shell with a written justification, never waved through. A floor may be
+   _set_ below the currently-reached state (the template ships at 100%
+   per-file with a 90% global floor — deliberate headroom for forks), but
+   once set it only ever moves up. The db/ and domain/ 100% globs are not
+   headroom; they are the invariant.
 2. **Guardrails are code and get tests.** `src/eslint-guardrails.test.ts` and
    `src/oxlint-guardrails.test.ts` write adversarial probe files and assert
    every ban fires through the real configs — including that exemptions

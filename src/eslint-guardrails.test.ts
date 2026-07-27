@@ -21,8 +21,20 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SRC_PROBES = path.join(ROOT, 'src', '__lint-probes__');
 const DOMAIN_PROBES = path.join(ROOT, 'src', 'domain', '__lint-probes__');
+const APP_PROBES = path.join(ROOT, 'src', 'app', '__lint-probes__');
+const SHARED_PROBES = path.join(ROOT, 'src', 'shared', '__lint-probes__');
+const SHARED_DB_PROBES = path.join(ROOT, 'src', 'shared', 'db', '__lint-probes__');
+const INFRA_PROBES = path.join(ROOT, 'src', 'infra', '__lint-probes__');
 const DB_PROBES = path.join(ROOT, 'src', 'infra', 'db', '__lint-probes__');
-const PROBE_DIRS = [SRC_PROBES, DOMAIN_PROBES, DB_PROBES];
+const PROBE_DIRS = [
+  SRC_PROBES,
+  DOMAIN_PROBES,
+  APP_PROBES,
+  SHARED_PROBES,
+  SHARED_DB_PROBES,
+  INFRA_PROBES,
+  DB_PROBES,
+];
 
 const probeFiles: Record<string, string> = {
   [path.join(SRC_PROBES, 'env.ts')]: 'export const env = process.env.DATABASE_URL;',
@@ -91,6 +103,57 @@ const probeFiles: Record<string, string> = {
     "import { describe } from 'vitest';",
     "import { loadConfig } from '../../shared/config.js';",
     'export const used = { describe, loadConfig, pg };',
+  ].join('\n'),
+  // Layer boundaries (ADR-0002): dependencies point left only. app/ depends on
+  // ports it declares; infra/ implements them — app/ must never import infra/
+  // or the entrypoint shells.
+  [path.join(APP_PROBES, 'escape.ts')]: [
+    "import '../../api/index.js';",
+    "import { connectLiveDb } from '../../infra/db/live-db.js';",
+    "import { buildApp } from '../../infra/http/app.js';",
+    'export const used = { connectLiveDb, buildApp };',
+  ].join('\n'),
+  // ...while the allowed directions (app/ → domain/, app/ → shared/) stay clean.
+  [path.join(APP_PROBES, 'allowed.ts')]: [
+    "import { TASK_STATUSES } from '../../domain/task.js';",
+    "import { systemClock } from '../../shared/clock.js';",
+    'export const used = { TASK_STATUSES, systemClock };',
+  ].join('\n'),
+  // app/ TESTS may import test tooling but still not infra/ — app use-cases are
+  // tested against in-memory fakes, not adapters (CLAUDE.md discipline).
+  // Written mid-run, so vitest's startup collection never picks it up.
+  [path.join(APP_PROBES, 'escape.test.ts')]: [
+    "import { describe } from 'vitest';",
+    "import { createMigratedTestDb } from '../../infra/db/pglite.testing.js';",
+    'export const used = { describe, createMigratedTestDb };',
+  ].join('\n'),
+  // shared/ is a leaf layer of confined seams — it must not import app/ or
+  // infra/ (a shared helper that reaches right drags the whole graph with it).
+  [path.join(SHARED_PROBES, 'escape.ts')]: [
+    "import { createTaskService } from '../../app/task-service.js';",
+    "import { buildApp } from '../../infra/http/app.js';",
+    'export const used = { createTaskService, buildApp };',
+  ].join('\n'),
+  // shared/db/ keeps the SQL exemption (it is the pool factory's home) but the
+  // layer boundary still holds: exactly the app/ import fires, not the pg one.
+  [path.join(SHARED_DB_PROBES, 'escape.ts')]: [
+    "import pg from 'pg';",
+    "import { createTaskService } from '../../../app/task-service.js';",
+    'export const used = { pg, createTaskService };',
+  ].join('\n'),
+  // infra/ may import app/ (it implements the ports) but never the entrypoint
+  // shells — api/ and worker/ are the rightmost layer.
+  [path.join(INFRA_PROBES, 'escape.ts')]: [
+    "import '../../api/index.js';",
+    "import '../../worker/index.js';",
+    "import { createTaskService } from '../../app/task-service.js';",
+    'export const used = { createTaskService };',
+  ].join('\n'),
+  // Test-support isolation holds INSIDE the db zone too: db/ production code
+  // must not import a .testing module (dev-only deps would enter the prod graph).
+  [path.join(DB_PROBES, 'testing-inside-db.ts')]: [
+    "import { createMigratedTestDb } from '../pglite.testing.js';",
+    'export const used = { createMigratedTestDb };',
   ].join('\n'),
   // SQL confinement: raw SQL clients and the ORM are banned outside db/
   // modules, so every query lives under the coverage-thresholded glob
@@ -284,6 +347,31 @@ describe('domain/ purity boundary', () => {
   });
 });
 
+describe('layer boundaries: dependencies point left only (ADR-0002)', () => {
+  it('app/ production code cannot import infra/ or the entrypoints', () => {
+    // One violation per escape: api/, infra/db/, infra/http/.
+    expect(messagesFor(path.join(APP_PROBES, 'escape.ts'), 'no-restricted-imports')).toBe(3);
+  });
+  it('app/ may import domain/ and shared/ (allowed directions stay clean)', () => {
+    expect(messagesFor(path.join(APP_PROBES, 'allowed.ts'), 'no-restricted-imports')).toBe(0);
+  });
+  it('app/ tests may import vitest but not infra/ (in-memory-fakes doctrine)', () => {
+    expect(messagesFor(path.join(APP_PROBES, 'escape.test.ts'), 'no-restricted-imports')).toBe(1);
+  });
+  it('shared/ cannot import app/ or infra/', () => {
+    expect(messagesFor(path.join(SHARED_PROBES, 'escape.ts'), 'no-restricted-imports')).toBe(2);
+  });
+  it('shared/db/ keeps the SQL exemption but not the layer exemption', () => {
+    // Exactly the app/ import fires; the pg import stays legal here.
+    expect(messagesFor(path.join(SHARED_DB_PROBES, 'escape.ts'), 'no-restricted-imports')).toBe(1);
+  });
+  it('infra/ cannot import the entrypoint shells (api/, worker/)', () => {
+    // Exactly the two entrypoint imports fire; the app/ import is a legal
+    // left-pointing dependency (infra implements app-declared ports).
+    expect(messagesFor(path.join(INFRA_PROBES, 'escape.ts'), 'no-restricted-imports')).toBe(2);
+  });
+});
+
 describe('SQL confinement: queries only in db/ modules', () => {
   it('bans pg / drizzle-orm / pglite imports outside src/**/db/**', () => {
     expect(
@@ -300,6 +388,11 @@ describe('test-support isolation: *.testing.ts is for tests only', () => {
     expect(
       messagesFor(path.join(SRC_PROBES, 'testing-import.ts'), 'no-restricted-imports'),
     ).toBeGreaterThanOrEqual(1);
+  });
+  it('bans it inside the db zone too (db/ production code included)', () => {
+    expect(messagesFor(path.join(DB_PROBES, 'testing-inside-db.ts'), 'no-restricted-imports')).toBe(
+      1,
+    );
   });
 });
 

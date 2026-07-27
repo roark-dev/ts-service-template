@@ -12,7 +12,7 @@ layered core, with every opinion below wired in and passing.
 ```sh
 nvm use && npm install       # Node 22; also wires the git hooks
 docker compose up -d         # local Postgres (major pinned to match pglite)
-cp env.example .env
+cp env.example .env          # loaded by the npm scripts (--env-file-if-exists)
 npm run db:migrate
 npm run api                  # http://localhost:3000/health
 npm run worker               # stale-task sweeper, in another shell
@@ -44,10 +44,13 @@ happen?" always has a single answer:
 | SQL / ORM     | `src/**/db/**`                     | no-restricted-imports    |
 | Randomness    | `node:crypto` (never Math.random)  | no-restricted-properties |
 
-Plus: import cycles banned, phantom (undeclared) dependency imports banned,
+Plus: the layer boundaries themselves are import-banned (app/ ⇸ infra/ or
+entrypoints, shared/ ⇸ app|infra, infra/ ⇸ entrypoints — each with probes),
+import cycles banned, phantom (undeclared) dependency imports banned,
 deterministic import order, `fetch()` without an AbortSignal banned in
 production code, the `Number(x) || default` falsy-parse footgun banned, and
-`*.testing.ts` helpers importable from tests only.
+`*.testing.ts` helpers importable from tests only — db/ production code
+included.
 
 ### Two-layer lint, and the linters are themselves tested
 
@@ -66,7 +69,9 @@ every ban fires through the real configs, exemptions included (ADR-0003).
 
 - **Vitest + v8 coverage** with `perFile` thresholds — an aggregate can't hide
   an untested module. `src/**/db/**` and `src/domain/**` are gated at 100%;
-  the template ships at 100% everywhere non-excluded.
+  everything else has a 90% per-file floor. The template itself ships at 100%
+  across the board — the floor's gap is deliberate fork headroom, and floors
+  only ever move up (ADR-0003).
 - **pglite**: db tests apply the _committed_ drizzle migrations to an embedded
   real Postgres — schema, constraints, and queries are proven, not mocked.
 - **supertest** drives the full Express surface; **fast-check** property tests
@@ -90,7 +95,8 @@ makes that safe.
   suite with coverage. `check:fast` scopes tests to the diff vs origin/main.
 - Git hooks (auto-wired on install): pre-push runs `check:fast`; commit-msg
   enforces conventional commits. CI (`.github/workflows/ci.yml`) is the real
-  gate — require both jobs in branch protection.
+  gate — quality (check + build), docker (the shipped image), and commitlint;
+  require them all in branch protection.
 - ADRs in `docs/adr/`; the PR template encodes "the PR body is the durable
   record".
 

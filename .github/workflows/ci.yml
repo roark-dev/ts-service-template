@@ -26,6 +26,18 @@ jobs:
       # typecheck + both linters + knip + prettier in parallel, then the full
       # test suite with coverage thresholds (the same `check` you run locally).
       - run: npm run check
+      # The deployment artifact is part of the gate: prove the emit config
+      # (tsconfig.build.json) actually builds, not just that --noEmit passes.
+      - run: npm run build
+
+  # Prove the shipped container: multi-stage build, --omit=dev runtime install
+  # (the phantom-dependency ban's promise, exercised for real), migrations COPY.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ts-service-template-ci .
 
   commitlint:
     if: github.event_name == 'pull_request'

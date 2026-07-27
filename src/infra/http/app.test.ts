@@ -3,6 +3,7 @@
  * status mapping. The TaskService is a plain in-memory fake — HTTP tests pin
  * the HTTP contract, not the persistence (that's task-repo.test.ts on pglite).
  */
+import pino from 'pino';
 import supertest from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -16,6 +17,30 @@ const UUID = '00000000-0000-4000-8000-000000000001';
 
 /** supertest's res.body is `any`; parse out the id instead of touching it raw. */
 const idOf = (res: { body: unknown }): string => z.object({ id: z.string() }).parse(res.body).id;
+
+/** JSON.parse yields `any`; validate each captured log line at the edge. */
+const LogLine = z.looseObject({
+  msg: z.string(),
+  reqId: z.string().optional(),
+  status: z.number().optional(),
+  method: z.string().optional(),
+  path: z.string().optional(),
+  durationMs: z.number().optional(),
+});
+
+/** A real pino logger whose lines are collected in-memory for assertions. */
+function capturingLogger(): { logger: pino.Logger; lines: z.infer<typeof LogLine>[] } {
+  const lines: z.infer<typeof LogLine>[] = [];
+  const logger = pino(
+    { level: 'info', base: {} },
+    {
+      write: (s: string) => {
+        lines.push(LogLine.parse(JSON.parse(s)));
+      },
+    },
+  );
+  return { logger, lines };
+}
 
 function fakeService(): TaskService & { rows: Map<string, Task> } {
   const rows = new Map<string, Task>();
@@ -168,5 +193,68 @@ describe('unhandled errors', () => {
     expect(res.status).toBe(500);
     expect(res.body).toEqual({ error: 'internal' });
     expect(JSON.stringify(res.body)).not.toContain('secret');
+  });
+});
+
+describe('hardening defaults', () => {
+  it('does not advertise the framework (x-powered-by disabled)', async () => {
+    const res = await makeApp().get('/health');
+    expect(res.headers['x-powered-by']).toBeUndefined();
+  });
+
+  it('returns JSON for an unmatched route, not the framework HTML page', async () => {
+    const res = await makeApp().get('/definitely-not-a-route');
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'not_found', path: '/definitely-not-a-route' });
+  });
+
+  it('access-logs the path without the query string (tokens stay out of logs)', async () => {
+    const { logger, lines } = capturingLogger();
+    await supertest(buildApp({ tasks: fakeService(), logger })).get('/health?token=hunter2');
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const completed = lines.find((l) => l.msg === 'request completed');
+    expect(completed?.path).toBe('/health');
+    expect(JSON.stringify(lines)).not.toContain('hunter2');
+  });
+});
+
+describe('request context and access logging', () => {
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+  it('mints an x-request-id when the caller sends none', async () => {
+    const res = await makeApp().get('/health');
+    expect(res.headers['x-request-id']).toMatch(UUID_RE);
+  });
+
+  it('echoes an inbound x-request-id (proxy correlation)', async () => {
+    const res = await makeApp().get('/health').set('x-request-id', 'trace-abc-123');
+    expect(res.headers['x-request-id']).toBe('trace-abc-123');
+  });
+
+  it('emits one access-log line on completion, carrying method, status, and the request id', async () => {
+    const { logger, lines } = capturingLogger();
+    const res = await supertest(buildApp({ tasks: fakeService(), logger })).get('/health');
+    // The server's 'finish' fires as the response flushes; yield once so the
+    // listener has run before we assert.
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const completed = lines.find((l) => l.msg === 'request completed');
+    expect(completed).toBeDefined();
+    expect(completed?.method).toBe('GET');
+    expect(completed?.status).toBe(200);
+    expect(completed?.durationMs).toBeGreaterThanOrEqual(0);
+    expect(completed?.reqId).toBe(res.headers['x-request-id']);
+  });
+
+  it('binds the request id onto the 500 error log', async () => {
+    const { logger, lines } = capturingLogger();
+    const broken = fakeService();
+    broken.listTasks = async () => Promise.reject(new Error('boom'));
+    const res = await supertest(buildApp({ tasks: broken, logger })).get('/tasks');
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const errorLine = lines.find((l) => l.msg === 'unhandled request error');
+    expect(errorLine?.reqId).toBe(res.headers['x-request-id']);
   });
 });

@@ -95,6 +95,18 @@ const restrictedSyntaxPoolBanBase = [
   },
 ];
 
+// Baseline for the test-support-isolation ban: a `*.testing.ts` module carries
+// dev-only test deps (e.g. pglite); production code must never import one, or
+// those deps leak into the prod graph. Repeat in every block that sets
+// `no-restricted-imports` for production files (flat-config trap above).
+const restrictedTestingImportPatternBase = [
+  {
+    regex: String.raw`\.testing\.js$`,
+    message:
+      'Test-support modules (*.testing.ts) are for tests only; production code must not import them (they carry dev-only test deps like pglite).',
+  },
+];
+
 // Baseline for the fetch-without-signal ban: a hung upstream pins a
 // resident-service slot forever. `fetch(url)` with no second argument at all
 // is structurally incapable of ever carrying an AbortSignal — the simplest
@@ -368,13 +380,13 @@ export default tseslint.config(
     },
   },
 
-  // Test-support isolation: a `*.testing.ts` module carries dev-only test deps
-  // (e.g. pglite); production code must never import one, or those deps leak
-  // into the prod graph. Applies to non-db, non-domain PRODUCTION files (db/
-  // needs the SQL patterns, domain/ has its own stricter allowlist, and
-  // test/testing files legitimately import the helpers). The SQL patterns are
-  // re-spread so this block — which wins for these files (flat-config
-  // no-merge) — does not drop SQL confinement.
+  // Test-support isolation for the generic remainder: non-db, non-domain
+  // PRODUCTION files not covered by a per-layer block below (the entrypoint
+  // shells, any stray top-level src file). db/ needs the SQL patterns kept
+  // legal, domain/ has its own stricter allowlist, and test/testing files
+  // legitimately import the helpers. The SQL patterns are re-spread so this
+  // block — which wins for these files (flat-config no-merge) — does not drop
+  // SQL confinement.
   {
     files: ['src/**/*.ts'],
     ignores: ['src/**/db/**', 'src/domain/**', '**/*.test.ts', '**/*.spec.ts', '**/*.testing.ts'],
@@ -382,12 +394,143 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
+          patterns: [...restrictedSqlImportPatternsBase, ...restrictedTestingImportPatternBase],
+        },
+      ],
+    },
+  },
+
+  // ── Layer boundaries (ADR-0002): dependencies point left only ─────────────
+  // domain ← app ← infra ← entrypoints, with shared/ a leaf of confined seams.
+  // Each block below is the LAST no-restricted-imports match for its files, so
+  // it re-spreads every baseline that must keep holding there (flat-config
+  // trap above). Probes: src/eslint-guardrails.test.ts "layer boundaries".
+
+  // infra/ outside the db zone: may import app/ (it implements the ports app/
+  // declares), shared/, and domain/ — never the entrypoint shells.
+  {
+    files: ['src/infra/**/*.ts'],
+    ignores: ['src/**/db/**', '**/*.test.ts', '**/*.spec.ts', '**/*.testing.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...restrictedSqlImportPatternsBase,
+            ...restrictedTestingImportPatternBase,
+            {
+              group: ['**/api/**', '**/worker/**'],
+              message:
+                'infra/ must not import the entrypoint shells (api/, worker/) — they are the rightmost layer (ADR-0002).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // db-zone production code (src/**/db/** except shared/db): SQL is legal
+  // here — that is the zone's purpose — but .testing modules and the
+  // entrypoints are still off-limits.
+  {
+    files: ['src/**/db/**/*.ts'],
+    ignores: ['src/shared/db/**', '**/*.test.ts', '**/*.spec.ts', '**/*.testing.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...restrictedTestingImportPatternBase,
+            {
+              group: ['**/api/**', '**/worker/**'],
+              message:
+                'db/ modules must not import the entrypoint shells (api/, worker/) — they are the rightmost layer (ADR-0002).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // shared/ outside its db zone: leaf seams (config, clock, logger). A shared
+  // helper that imports app/ or infra/ drags the whole graph into every
+  // consumer — banned.
+  {
+    files: ['src/shared/**/*.ts'],
+    ignores: ['src/shared/db/**', '**/*.test.ts', '**/*.spec.ts', '**/*.testing.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...restrictedSqlImportPatternsBase,
+            ...restrictedTestingImportPatternBase,
+            {
+              group: ['**/app/**', '**/infra/**', '**/api/**', '**/worker/**'],
+              message:
+                'shared/ is a leaf layer: it must not import app/, infra/, or the entrypoints (ADR-0002).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // shared/db/ (the pool factory's home): the SQL exemption stands, the layer
+  // rule does not.
+  {
+    files: ['src/shared/db/**/*.ts'],
+    ignores: ['**/*.test.ts', '**/*.spec.ts', '**/*.testing.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...restrictedTestingImportPatternBase,
+            {
+              group: ['**/app/**', '**/infra/**', '**/api/**', '**/worker/**'],
+              message:
+                'shared/ is a leaf layer: it must not import app/, infra/, or the entrypoints (ADR-0002).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // app/ production code: domain/ and shared/ only. Adapters are reached
+  // through ports app/ declares and the shells inject — importing infra/
+  // directly would weld the use-cases to an adapter.
+  {
+    files: ['src/app/**/*.ts'],
+    ignores: ['**/*.test.ts', '**/*.spec.ts', '**/*.testing.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...restrictedSqlImportPatternsBase,
+            ...restrictedTestingImportPatternBase,
+            {
+              group: ['**/infra/**', '**/api/**', '**/worker/**'],
+              message:
+                'app/ depends on ports it declares; infra/ implements them. Inject the adapter from the shell instead of importing infra/ (ADR-0002).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // app/ tests: use-cases are tested against plain in-memory fakes, never real
+  // adapters — importing infra/ from an app test defeats the port seam.
+  {
+    files: ['src/app/**/*.{test,spec}.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
           patterns: [
             ...restrictedSqlImportPatternsBase,
             {
-              regex: String.raw`\.testing\.js$`,
+              group: ['**/infra/**', '**/api/**', '**/worker/**'],
               message:
-                'Test-support modules (*.testing.ts) are for tests only; production code must not import them (they carry dev-only test deps like pglite).',
+                'app/ tests run against in-memory fakes of the ports, not infra/ adapters (CLAUDE.md test discipline).',
             },
           ],
         },

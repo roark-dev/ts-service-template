@@ -15,8 +15,9 @@ Run things: `npm run api`, `npm run worker`, `npm run test:watch`.
 ## The bar for merging
 
 1. **CI green** — `npm run check` (typecheck, oxlint + eslint, knip, prettier,
-   full tests with coverage ratchets) plus commitlint. Branch protection
-   should require both jobs in `.github/workflows/ci.yml`.
+   full tests with coverage ratchets) plus the build, the docker image, and
+   commitlint. Branch protection should require every job in
+   `.github/workflows/ci.yml`.
 2. **Tests ride with behavior** — any behavior change carries its tests in the
    same PR. New SQL means new pglite tests (db/ is gated at 100% per file).
 3. **No ratchet lowered, no rule suppressed** — see docs/adr/0003. If

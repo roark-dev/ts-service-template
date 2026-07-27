@@ -1,0 +1,12 @@
+# Keep the build context small and deterministic: the Dockerfile COPYs only
+# package files, tsconfigs, src/, and migrations — but without this file the
+# whole directory (node_modules, .git, local .env) still ships to the daemon.
+.git
+node_modules
+dist
+coverage
+reports
+.stryker-tmp
+.env
+*.log
+.DS_Store

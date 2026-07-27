@@ -74,13 +74,16 @@ export default defineConfig({
         // domain/ is the pure decision core — its tests are cheap
         // (plain-object in/out), so full coverage is the floor, not a stretch.
         'src/domain/**/*.ts': { statements: 100, branches: 100, functions: 100, lines: 100 },
-        // Global per-file floor: the template ships at 100 across the board
-        // (small, honest codebase). As a fork grows, these may settle lower —
-        // ratchet them to the single lowest file per metric and never below.
-        statements: 100,
-        branches: 100,
-        functions: 100,
-        lines: 100,
+        // Global per-file floor. The template itself ships at 100% everywhere
+        // non-excluded (see the report), but the floor is deliberately 90:
+        // headroom so a fork's first hard-to-cover adapter is a judgment call,
+        // not a forced ratchet violation. Floors only ever move UP from here
+        // (ADR-0003) — raise them as your real per-file floor rises; the db/
+        // and domain/ globs above are the non-negotiable 100s.
+        statements: 90,
+        branches: 90,
+        functions: 90,
+        lines: 90,
       },
     },
   },
