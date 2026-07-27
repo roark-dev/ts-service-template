@@ -82,7 +82,16 @@ describe('listTasks', () => {
     const { service } = makeService();
     await service.createTask('first');
     await service.createTask('second');
-    const titles = (await service.listTasks()).map((t) => t.title);
+    const titles = (await service.listTasks(10)).map((t) => t.title);
+    expect(titles).toEqual(['first', 'second']);
+  });
+
+  it('passes the caller-supplied limit through to the repo', async () => {
+    const { service } = makeService();
+    await service.createTask('first');
+    await service.createTask('second');
+    await service.createTask('third');
+    const titles = (await service.listTasks(2)).map((t) => t.title);
     expect(titles).toEqual(['first', 'second']);
   });
 });

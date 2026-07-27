@@ -39,13 +39,16 @@ export interface TaskRepo {
 export interface TaskService {
   createTask(title: string): Promise<Task>;
   getTask(id: string): Promise<Task>;
-  listTasks(): Promise<Task[]>;
+  /**
+   * List tasks oldest-first, at most `limit`. The cap is edge policy: the
+   * wire contract (infra/http/contract.ts) validates 1..MAX_LIST_LIMIT and
+   * the limit arrives here as a value — the same pattern as time via Clock.
+   */
+  listTasks(limit: number): Promise<Task[]>;
   transitionTask(id: string, to: TaskStatus): Promise<Task>;
   /** The worker's maintenance pass; returns how many tasks were canceled. */
   cancelStaleTasks(staleAfterMs: number): Promise<number>;
 }
-
-const LIST_LIMIT = 100;
 
 export function createTaskService(deps: { repo: TaskRepo; clock: Clock }): TaskService {
   const { repo, clock } = deps;
@@ -67,8 +70,8 @@ export function createTaskService(deps: { repo: TaskRepo; clock: Clock }): TaskS
       return task;
     },
 
-    async listTasks() {
-      return repo.list(LIST_LIMIT);
+    async listTasks(limit) {
+      return repo.list(limit);
     },
 
     async transitionTask(id, to) {
