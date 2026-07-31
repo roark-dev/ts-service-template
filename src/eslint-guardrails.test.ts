@@ -202,6 +202,43 @@ const probeFiles: Record<string, string> = {
     "export const bad = fetch('https://example.com');",
     "export const good = fetch('https://example.com', { signal: new AbortController().signal });",
   ].join('\n'),
+  // Raw SQL in a TEST file: seeding belongs in the db/ row factories, so every
+  // SQL-carrying form must fire — the tagged template (line 4), sql.raw (5),
+  // and a bare string or untagged template handed to .execute/.query (6-9).
+  // Banning only the tagged template would just reroute the same INSERT
+  // through `db.execute('insert into …')`, which drizzle types and accepts.
+  // Line 10 (`.query({ … })` with an object — supertest's builder, not SQL)
+  // must stay clean, or the ban would fire on a different API entirely.
+  // Lines 11-14 are the flat-config regression guard for the test-scoped block
+  // — it is the LAST no-restricted-syntax match for *.test.ts, so a future
+  // edit that trims a re-spread would un-ban the wall clock / numeric-falsy /
+  // pg.Pool in every test file with every other probe still green. Line 15 (a
+  // real 2-argument fetch) must stay clean too: tests may stub fetch, and that
+  // ban is NOT re-spread here. Written mid-run, so vitest's startup collection
+  // never picks this up as a test file.
+  [path.join(DB_PROBES, 'raw-sql.test.ts')]: [
+    "import { sql } from 'drizzle-orm';",
+    "import pg from 'pg';",
+    'declare const db: { execute: (q: unknown) => void; query: (q: unknown) => void };',
+    "export const tagged = sql`insert into tasks (title) values ('x')`;",
+    'export const raw = sql.raw("insert into tasks (title) values (\'x\')");',
+    'db.execute("insert into tasks (title) values (\'x\')");',
+    "db.execute(`insert into tasks (title) values ('x')`);",
+    'db.query("insert into tasks (title) values (\'x\')");',
+    "db.query(`insert into tasks (title) values ('x')`);",
+    "db.query({ page: '1' });",
+    'export const now = Date.now();',
+    'export const d = new Date();',
+    "export const viaParseInt = Number.parseInt('5', 10) || 10;",
+    "export const pool = new pg.Pool({ connectionString: 'x' });",
+    "export const stubbed = fetch('https://example.com');",
+  ].join('\n'),
+  // ...and a test-support module is in scope too — a seed helper one file away
+  // from the test is exactly how a test-file-only ban gets walked past.
+  [path.join(DB_PROBES, 'raw-sql.testing.ts')]: [
+    "import { sql } from 'drizzle-orm';",
+    "export const seed = sql`insert into tasks (title) values ('x')`;",
+  ].join('\n'),
   // Flat-config regression guard: the fetch-signal block is the LAST (most
   // specific) block in the no-restricted-syntax chain for production files, so
   // it is the one place a future edit that trims a spread — e.g. forgetting
@@ -254,6 +291,10 @@ beforeAll(async () => {
     path.join(ROOT, 'src', 'shared', 'config.ts'),
     path.join(ROOT, 'src', 'shared', 'clock.ts'),
     path.join(ROOT, 'src', 'shared', 'db', 'pg-pool-factory.ts'),
+    // The two raw-SQL-in-tests exemptions: constraint-rejection cases, and the
+    // harness's own session setup. Both must stay clean under the ban.
+    path.join(ROOT, 'src', 'infra', 'db', 'schema.test.ts'),
+    path.join(ROOT, 'src', 'infra', 'db', 'pglite.testing.ts'),
   ];
   const results = await eslint.lintFiles(targets);
   resultsByFile = new Map(results.map((r) => [r.filePath, r]));
@@ -443,6 +484,48 @@ describe('fetch(...) without an AbortSignal', () => {
       (m) => m.ruleId === 'no-restricted-syntax' && m.line === 2,
     );
     expect(onLine2).toEqual([]);
+  });
+});
+
+describe('raw SQL in tests: seed through the db/ row factories', () => {
+  const file = path.join(DB_PROBES, 'raw-sql.test.ts');
+
+  it('bans every SQL-carrying form: tagged template, sql.raw, and .execute/.query with a string or untagged template', () => {
+    expect(linesFor(file, 'no-restricted-syntax')).toEqual(
+      expect.arrayContaining([4, 5, 6, 7, 8, 9]),
+    );
+  });
+
+  it('leaves .query({ … }) with an object alone — that is a different API, not SQL', () => {
+    expect(linesFor(file, 'no-restricted-syntax')).not.toContain(10);
+  });
+
+  it('bans it in a test-support (*.testing.ts) module too', () => {
+    expect(linesFor(path.join(DB_PROBES, 'raw-sql.testing.ts'), 'no-restricted-syntax')).toEqual([
+      2,
+    ]);
+  });
+
+  it('re-spread baselines still fire in the test-scoped block, and fetch stays allowed', () => {
+    // Lines 11-14: Date.now(), new Date(), Number.parseInt(...)||, new pg.Pool().
+    // Line 15 (a stubbed fetch) must NOT fire — the fetch-signal ban is
+    // deliberately not re-spread for tests.
+    expect(linesFor(file, 'no-restricted-syntax')).toEqual([4, 5, 6, 7, 8, 9, 11, 12, 13, 14]);
+  });
+
+  it('leaves the constraint-rejection suite alone (the path exemption works)', () => {
+    expect(
+      messagesFor(path.join(ROOT, 'src', 'infra', 'db', 'schema.test.ts'), 'no-restricted-syntax'),
+    ).toBe(0);
+  });
+
+  it('leaves the harness alone: `set time zone` is session setup with no builder form', () => {
+    expect(
+      messagesFor(
+        path.join(ROOT, 'src', 'infra', 'db', 'pglite.testing.ts'),
+        'no-restricted-syntax',
+      ),
+    ).toBe(0);
   });
 });
 

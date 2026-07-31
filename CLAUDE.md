@@ -30,6 +30,12 @@ resource; replace it with your real domain.
   for domain invariants. Domain tests are plain-object scenarios, app tests
   use in-memory fakes, db tests run the real committed migrations on pglite,
   HTTP tests go through supertest.
+- **Seed rows through the factories** in `src/infra/db/factories.testing.ts`,
+  never raw SQL (lint-banned in tests, in every form it takes) and never the
+  writer a test is exercising — where the write IS the subject, call the repo.
+  Add a table's factory there when a second suite needs it, and
+  keep its defaults fixed — a hidden counter makes outcomes depend on test
+  order. `factories.testing.test.ts` pins that bare defaults still insert.
 - **Done = `npm run check` green** (typecheck + oxlint + eslint + knip +
   prettier + full test suite with coverage ratchets). `npm run check:fast`
   scopes tests to the diff vs origin/main for quick iteration.

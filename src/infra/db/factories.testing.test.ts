@@ -1,0 +1,76 @@
+/**
+ * Contract test for the test-row factories.
+ *
+ * The promise every factory makes: call it with no arguments and you get a row
+ * that inserts cleanly against the REAL migrated schema. A default that
+ * violates a NOT NULL, an enum, or a CHECK would otherwise surface as a
+ * baffling failure deep inside whatever unrelated suite happened to seed a row
+ * — this file is where it fails instead, loudly and next to the defaults.
+ *
+ * It also pins the two design decisions a future edit is most likely to undo:
+ * overrides win over defaults, and defaults are FIXED rather than
+ * auto-varying (see the factories module header for why).
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { isoToMs, msToIso } from '../../shared/clock.js';
+import { insertTask } from './factories.testing.js';
+import { createMigratedTestDb, type TestDb } from './pglite.testing.js';
+import { tasks } from './schema.js';
+import { requireRow } from './task-repo.js';
+
+let testDb: TestDb;
+
+beforeAll(async () => {
+  testDb = await createMigratedTestDb();
+});
+
+beforeEach(async () => {
+  await testDb.db.delete(tasks);
+});
+
+afterAll(async () => {
+  await testDb.close();
+});
+
+describe('insertTask', () => {
+  it('inserts the bare defaults against the real migrated schema', async () => {
+    const row = await insertTask(testDb.db);
+
+    expect(row.id).toMatch(/^[0-9a-f-]{36}$/);
+    const persisted = requireRow(await testDb.db.select().from(tasks));
+    expect(persisted).toMatchObject({ id: row.id, title: row.title, status: row.status });
+    // A raw select hands back the Postgres wire rendering of a timestamptz
+    // (`2026-01-01 00:00:00+00`) while insertTask normalizes to ISO, so these
+    // agree on the instant, not on the spelling — see the factory's header.
+    expect(isoToMs(persisted.createdAt)).toBe(isoToMs(row.createdAt));
+    expect(isoToMs(persisted.updatedAt)).toBe(isoToMs(row.updatedAt));
+  });
+
+  it('applies overrides over the defaults, leaving the rest intact', async () => {
+    const row = await insertTask(testDb.db, { title: 'explicit title', status: 'done' });
+
+    expect(row.title).toBe('explicit title');
+    expect(row.status).toBe('done');
+    // The untouched timestamp defaults still come through as a matched pair.
+    expect(row.createdAt).toBe(row.updatedAt);
+  });
+
+  it('returns timestamps in the ISO spelling the caller passed, not the pg wire format', async () => {
+    // Postgres renders a timestamptz as `2025-06-15 15:06:40+00` on the way
+    // back out. Without the normalization in insertTask, this reads as a
+    // baffling near-miss: same instant, different string.
+    const createdAt = msToIso(1_750_000_000_000);
+    const row = await insertTask(testDb.db, { createdAt });
+
+    expect(row.createdAt).toBe(createdAt);
+    expect(isoToMs(row.createdAt)).toBe(1_750_000_000_000);
+  });
+
+  it('defaults are fixed, so two bare calls differ only in the db-assigned id', async () => {
+    const first = await insertTask(testDb.db);
+    const second = await insertTask(testDb.db);
+
+    expect(second.id).not.toBe(first.id);
+    expect({ ...second, id: first.id }).toEqual(first);
+  });
+});
