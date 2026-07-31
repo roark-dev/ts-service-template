@@ -74,6 +74,20 @@ every ban fires through the real configs, exemptions included (ADR-0003).
   only ever move up (ADR-0003).
 - **pglite**: db tests apply the _committed_ drizzle migrations to an embedded
   real Postgres — schema, constraints, and queries are proven, not mocked.
+- **Row factories**: fixture rows are seeded from
+  `src/infra/db/factories.testing.ts` — never by hand, and never by the writer
+  a test is exercising — so a new column is one edit, not one per suite. (Where
+  the write itself is the subject, the test still calls the repo.) Raw SQL in
+  tests is lint-banned in every spelling that has a one-line typed form — the
+  `sql` tag (bare or member), and a statement string or untagged template
+  passed to any call, so `.execute`, `.query`, `.exec` and `sql.raw` are all
+  covered while superagent's `.query('page=1')` is not. A statement assembled
+  in a variable is out of reach of a syntactic rule and is not claimed. Two
+  paths are exempted, each with no builder equivalent: the constraint-rejection
+  cases
+  whose invalid values the schema types cannot express, and the harness's own
+  session setup. A contract test pins that every factory's bare defaults insert
+  against the real migrated schema.
 - **supertest** drives the full Express surface; **fast-check** property tests
   pin domain invariants.
 - **Stryker mutation testing** (`npm run test:mutation`) scores whether the

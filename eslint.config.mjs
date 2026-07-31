@@ -120,6 +120,57 @@ const restrictedSyntaxFetchSignalBase = [
   },
 ];
 
+// Baseline for the raw-SQL-in-tests ban: a test that seeds or asserts through
+// raw SQL re-spells a table's columns outside the schema, so a later column
+// addition leaves it silently stale — and unlike a drizzle literal, it does
+// not even fail to compile; it fails at runtime, inside a suite that is about
+// something else. Seed through the db/ row factories
+// (src/**/db/factories.testing.ts) and read through the drizzle builder
+// instead. Repeat in every block that sets `no-restricted-syntax` for test
+// files (flat-config trap above).
+// (Line comments on purpose: the glob contains `*/`, which ends a block comment.)
+//
+// Banning only the prettiest spelling would just reroute the same INSERT
+// through an uglier one, so the selectors below match on WHAT IS BEING PASSED
+// rather than on the method receiving it: any call whose first argument is a
+// string (or untagged template) that opens with a SQL statement keyword, plus
+// the `sql` tag in both its bare and member forms. Keying on the argument is
+// what makes this both broader and safer than a list of method names —
+// `db.execute('insert into …')`, `client.query('…')`, and PGlite's
+// `client.exec('…')` are all typed, one-line ways to do the banned thing and
+// are all caught, while `.query('page=1')` (superagent's string overload,
+// which this template's own HTTP tests use) and `.query({ … })` are left
+// alone because neither carries SQL.
+//
+// What is NOT caught, and deliberately so: a statement assembled in a variable
+// or by concatenation, and an aliased import (`import { sql as q }`). Those
+// are circumvention rather than accident, and no syntactic rule reaches them —
+// the ban raises the floor, it does not seal the room.
+const RAW_SQL_STATEMENT_PATTERN = String.raw`^\s*(insert\s+into|update\s+\S+\s+set|delete\s+from|select\s|truncate\s|alter\s+table|create\s+(table|index|type|schema)|drop\s+(table|index|type|schema))`;
+
+const RAW_SQL_IN_TESTS_MESSAGE =
+  'Raw SQL in a test re-spells the schema at the call site and goes stale silently when a column is added. Seed rows via the db/ factories (src/**/db/factories.testing.ts) and query through the drizzle builder. Tests that genuinely cannot use the builder (constraint-rejection cases, harness-level session setup) are exempted by path in eslint.config.mjs.';
+
+const restrictedSyntaxTestRawSqlBase = [
+  // `sql`…`` and `client.sql`…`` — the tag carries the SQL whatever it holds.
+  { selector: "TaggedTemplateExpression[tag.name='sql']", message: RAW_SQL_IN_TESTS_MESSAGE },
+  {
+    selector: "TaggedTemplateExpression[tag.property.name='sql']",
+    message: RAW_SQL_IN_TESTS_MESSAGE,
+  },
+  // A SQL statement handed to ANY call as a plain string: .execute(...),
+  // .query(...), .exec(...), sql.raw(...), whatever a driver names it.
+  {
+    selector: `CallExpression[arguments.0.value=/${RAW_SQL_STATEMENT_PATTERN}/i]`,
+    message: RAW_SQL_IN_TESTS_MESSAGE,
+  },
+  // ...and the same as an untagged template literal.
+  {
+    selector: `CallExpression[arguments.0.quasis.0.value.raw=/${RAW_SQL_STATEMENT_PATTERN}/i]`,
+    message: RAW_SQL_IN_TESTS_MESSAGE,
+  },
+];
+
 export default tseslint.config(
   {
     ignores: [
@@ -297,6 +348,48 @@ export default tseslint.config(
         ...restrictedSyntaxNumericFalsyBase,
         ...restrictedSyntaxPoolBanBase,
         ...restrictedSyntaxFetchSignalBase,
+      ],
+    },
+  },
+
+  // Raw SQL in test and test-support files: seed through the db/ row factories
+  // instead (src/infra/db/factories.testing.ts). `*.testing.ts` is in scope
+  // deliberately — a seed helper that hides a raw INSERT one file away from
+  // the test would otherwise walk straight past a test-file-only ban.
+  //
+  // This block is the LAST `no-restricted-syntax` match for test files, so it
+  // must re-spread every baseline that has to keep holding there (flat-config
+  // trap at the top of this file): wall-clock, numeric-falsy, and the pg.Pool
+  // ban all apply to tests today and would be silently dropped by a block that
+  // listed only the SQL selector. The fetch-signal ban is deliberately NOT
+  // here: tests may stub fetch however they like (see the block above).
+  //
+  // The `ignores` entries are standing exemptions, not grandfathered ones, and
+  // both name a case with NO builder form — the only justification that earns
+  // one:
+  //   - schema.test.ts proves the constraints actually reject bad rows (a NULL
+  //     title, a status outside the enum); the invalid value is the entire
+  //     point, and drizzle's types cannot express it.
+  //   - pglite.testing.ts is the harness itself: session-level setup (`set time
+  //     zone 'UTC'`) is not a row write and has no builder equivalent. A fork's
+  //     schema-level test-support SQL — a `truncate … restart identity cascade`
+  //     reset helper, a sequence reset — belongs in the same bucket and is
+  //     exempted here, by path, with a comment saying why.
+  // Both exemptions are whole-FILE, which is the honest cost of a path
+  // exemption: an exempted file is also the one place a stray `insert into`
+  // would be invisible. Keep them small and single-purpose for that reason —
+  // the rule elsewhere is that seeding or reading a ROW goes through a factory
+  // or the builder.
+  {
+    files: ['**/*.test.ts', '**/*.spec.ts', '**/*.testing.ts'],
+    ignores: ['src/infra/db/schema.test.ts', 'src/infra/db/pglite.testing.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...restrictedSyntaxWallClockBase,
+        ...restrictedSyntaxNumericFalsyBase,
+        ...restrictedSyntaxPoolBanBase,
+        ...restrictedSyntaxTestRawSqlBase,
       ],
     },
   },
