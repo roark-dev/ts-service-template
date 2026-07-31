@@ -203,30 +203,40 @@ const probeFiles: Record<string, string> = {
     "export const good = fetch('https://example.com', { signal: new AbortController().signal });",
   ].join('\n'),
   // Raw SQL in a TEST file: seeding belongs in the db/ row factories, so every
-  // SQL-carrying form must fire — the tagged template (line 4), sql.raw (5),
-  // and a bare string or untagged template handed to .execute/.query (6-9).
-  // Banning only the tagged template would just reroute the same INSERT
+  // spelling that actually carries a statement must fire — the `sql` tag (line
+  // 5), sql.raw (6), a string or untagged template passed to .execute (7-8),
+  // .query (9) or PGlite's .exec (10), and the member-form `client.sql` tag
+  // (11). Banning only the tagged template would just reroute the same INSERT
   // through `db.execute('insert into …')`, which drizzle types and accepts.
-  // Line 10 (`.query({ … })` with an object — supertest's builder, not SQL)
-  // must stay clean, or the ban would fire on a different API entirely.
-  // Lines 11-14 are the flat-config regression guard for the test-scoped block
+  //
+  // Lines 12-13 are the false-positive guard and matter as much as the hits:
+  // `.query({ … })` and `.query('page=1')` are BOTH real superagent calls (its
+  // signature takes an object or a query STRING), and this template's own HTTP
+  // tests use that API. A ban keyed on the method name instead of on the
+  // argument would break them — which is why the selectors match a leading SQL
+  // statement keyword, not a receiver.
+  //
+  // Lines 14-17 are the flat-config regression guard for the test-scoped block
   // — it is the LAST no-restricted-syntax match for *.test.ts, so a future
   // edit that trims a re-spread would un-ban the wall clock / numeric-falsy /
-  // pg.Pool in every test file with every other probe still green. Line 15 (a
+  // pg.Pool in every test file with every other probe still green. Line 18 (a
   // real 2-argument fetch) must stay clean too: tests may stub fetch, and that
   // ban is NOT re-spread here. Written mid-run, so vitest's startup collection
   // never picks this up as a test file.
   [path.join(DB_PROBES, 'raw-sql.test.ts')]: [
     "import { sql } from 'drizzle-orm';",
     "import pg from 'pg';",
-    'declare const db: { execute: (q: unknown) => void; query: (q: unknown) => void };',
+    'declare const db: { execute: (q: unknown) => void; query: (q: unknown) => void; exec: (q: string) => void };',
+    'declare const client: { sql: (s: TemplateStringsArray) => void };',
     "export const tagged = sql`insert into tasks (title) values ('x')`;",
     'export const raw = sql.raw("insert into tasks (title) values (\'x\')");',
     'db.execute("insert into tasks (title) values (\'x\')");',
     "db.execute(`insert into tasks (title) values ('x')`);",
     'db.query("insert into tasks (title) values (\'x\')");',
-    "db.query(`insert into tasks (title) values ('x')`);",
+    'db.exec("delete from tasks");',
+    "export const viaClientTag = client.sql`insert into tasks (title) values ('x')`;",
     "db.query({ page: '1' });",
+    "db.query('page=1');",
     'export const now = Date.now();',
     'export const d = new Date();',
     "export const viaParseInt = Number.parseInt('5', 10) || 10;",
@@ -490,14 +500,16 @@ describe('fetch(...) without an AbortSignal', () => {
 describe('raw SQL in tests: seed through the db/ row factories', () => {
   const file = path.join(DB_PROBES, 'raw-sql.test.ts');
 
-  it('bans every SQL-carrying form: tagged template, sql.raw, and .execute/.query with a string or untagged template', () => {
+  it('bans every spelling that carries a statement: sql tag, sql.raw, .execute/.query/.exec with a string or untagged template, and the member-form sql tag', () => {
     expect(linesFor(file, 'no-restricted-syntax')).toEqual(
-      expect.arrayContaining([4, 5, 6, 7, 8, 9]),
+      expect.arrayContaining([5, 6, 7, 8, 9, 10, 11]),
     );
   });
 
-  it('leaves .query({ … }) with an object alone — that is a different API, not SQL', () => {
-    expect(linesFor(file, 'no-restricted-syntax')).not.toContain(10);
+  it("leaves superagent’s .query({ … }) AND .query('page=1') alone — same method, no SQL", () => {
+    const fired = linesFor(file, 'no-restricted-syntax');
+    expect(fired).not.toContain(12);
+    expect(fired).not.toContain(13);
   });
 
   it('bans it in a test-support (*.testing.ts) module too', () => {
@@ -507,10 +519,11 @@ describe('raw SQL in tests: seed through the db/ row factories', () => {
   });
 
   it('re-spread baselines still fire in the test-scoped block, and fetch stays allowed', () => {
-    // Lines 11-14: Date.now(), new Date(), Number.parseInt(...)||, new pg.Pool().
-    // Line 15 (a stubbed fetch) must NOT fire — the fetch-signal ban is
-    // deliberately not re-spread for tests.
-    expect(linesFor(file, 'no-restricted-syntax')).toEqual([4, 5, 6, 7, 8, 9, 11, 12, 13, 14]);
+    // Lines 14-17: Date.now(), new Date(), Number.parseInt(...)||, new pg.Pool().
+    // Line 18 (a stubbed fetch) must NOT fire — the fetch-signal ban is
+    // deliberately not re-spread for tests. The exact line set is what makes
+    // this catch both a deleted selector and a trimmed re-spread.
+    expect(linesFor(file, 'no-restricted-syntax')).toEqual([5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17]);
   });
 
   it('leaves the constraint-rejection suite alone (the path exemption works)', () => {

@@ -80,10 +80,17 @@ function makeTask(overrides: Partial<Insert<typeof tasks>> = {}): Insert<typeof 
  *
  * TIMESTAMPS ARE NORMALIZED BACK TO ISO on the way out. `returning()` hands
  * back the Postgres wire rendering of a timestamptz — `2025-06-15 15:06:40+00`,
- * millisecond-truncated and dependent on the session TimeZone — so a caller
- * that seeded `msToIso(T0)` and then asserts on `row.createdAt` would fail
- * against a string that differs only in format. Same instant, one spelling:
- * the one every other seam in this codebase speaks.
+ * and dependent on the session TimeZone — so a caller that seeded `msToIso(T0)`
+ * and then asserts on `row.createdAt` would fail against a string that differs
+ * only in format. Same instant, one spelling: the one every other seam in this
+ * codebase speaks.
+ *
+ * The cost of that, stated plainly: a returned row is no longer string-equal
+ * to what a raw `select()` yields for the same row (the contract test pins
+ * both sides of this), and since the round trip goes through epoch
+ * milliseconds, a sub-millisecond timestamp is truncated — Postgres keeps
+ * microseconds, this does not. Neither matters for fixture rows at a fixed
+ * instant; both would matter to a fork whose factory seeds µs precision.
  */
 export async function insertTask(
   db: Db,

@@ -78,9 +78,13 @@ every ban fires through the real configs, exemptions included (ADR-0003).
   `src/infra/db/factories.testing.ts` — never by hand, and never by the writer
   a test is exercising — so a new column is one edit, not one per suite. (Where
   the write itself is the subject, the test still calls the repo.) Raw SQL in
-  tests is lint-banned in all four forms it takes: the `sql` tag, `sql.raw`,
-  and a string or untagged template passed to `.execute`/`.query`. Two paths
-  are exempted, each with no builder equivalent: the constraint-rejection cases
+  tests is lint-banned in every spelling that has a one-line typed form — the
+  `sql` tag (bare or member), and a statement string or untagged template
+  passed to any call, so `.execute`, `.query`, `.exec` and `sql.raw` are all
+  covered while superagent's `.query('page=1')` is not. A statement assembled
+  in a variable is out of reach of a syntactic rule and is not claimed. Two
+  paths are exempted, each with no builder equivalent: the constraint-rejection
+  cases
   whose invalid values the schema types cannot express, and the harness's own
   session setup. A contract test pins that every factory's bare defaults insert
   against the real migrated schema.

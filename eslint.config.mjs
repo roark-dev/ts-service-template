@@ -130,38 +130,43 @@ const restrictedSyntaxFetchSignalBase = [
 // files (flat-config trap above).
 // (Line comments on purpose: the glob contains `*/`, which ends a block comment.)
 //
-// All four SQL-carrying forms are covered, because a ban on only the pretty
-// one just reroutes the same INSERT through the ugly one: the `sql` tagged
-// template, `sql.raw(...)`, and a bare string or untagged template handed to
-// `.execute(...)` / `.query(...)` — drizzle types `execute(query: SQLWrapper |
-// string)` and the pglite client takes a string, so both are one-line,
-// fully-typed ways to do exactly the banned thing. The `.execute`/`.query`
-// selectors are argument-type-scoped on purpose: `.query({ … })` with an
-// object (supertest's query-string builder, for one) is a different API that
-// carries no SQL and must not trip this.
+// Banning only the prettiest spelling would just reroute the same INSERT
+// through an uglier one, so the selectors below match on WHAT IS BEING PASSED
+// rather than on the method receiving it: any call whose first argument is a
+// string (or untagged template) that opens with a SQL statement keyword, plus
+// the `sql` tag in both its bare and member forms. Keying on the argument is
+// what makes this both broader and safer than a list of method names —
+// `db.execute('insert into …')`, `client.query('…')`, and PGlite's
+// `client.exec('…')` are all typed, one-line ways to do the banned thing and
+// are all caught, while `.query('page=1')` (superagent's string overload,
+// which this template's own HTTP tests use) and `.query({ … })` are left
+// alone because neither carries SQL.
+//
+// What is NOT caught, and deliberately so: a statement assembled in a variable
+// or by concatenation, and an aliased import (`import { sql as q }`). Those
+// are circumvention rather than accident, and no syntactic rule reaches them —
+// the ban raises the floor, it does not seal the room.
+const RAW_SQL_STATEMENT_PATTERN = String.raw`^\s*(insert\s+into|update\s+\S+\s+set|delete\s+from|select\s|truncate\s|alter\s+table|create\s+(table|index|type|schema)|drop\s+(table|index|type|schema))`;
+
 const RAW_SQL_IN_TESTS_MESSAGE =
   'Raw SQL in a test re-spells the schema at the call site and goes stale silently when a column is added. Seed rows via the db/ factories (src/**/db/factories.testing.ts) and query through the drizzle builder. Tests that genuinely cannot use the builder (constraint-rejection cases, harness-level session setup) are exempted by path in eslint.config.mjs.';
 
 const restrictedSyntaxTestRawSqlBase = [
+  // `sql`…`` and `client.sql`…`` — the tag carries the SQL whatever it holds.
   { selector: "TaggedTemplateExpression[tag.name='sql']", message: RAW_SQL_IN_TESTS_MESSAGE },
   {
-    selector: "CallExpression[callee.object.name='sql'][callee.property.name='raw']",
+    selector: "TaggedTemplateExpression[tag.property.name='sql']",
     message: RAW_SQL_IN_TESTS_MESSAGE,
   },
+  // A SQL statement handed to ANY call as a plain string: .execute(...),
+  // .query(...), .exec(...), sql.raw(...), whatever a driver names it.
   {
-    selector: "CallExpression[callee.property.name='execute'][arguments.0.type='Literal']",
+    selector: `CallExpression[arguments.0.value=/${RAW_SQL_STATEMENT_PATTERN}/i]`,
     message: RAW_SQL_IN_TESTS_MESSAGE,
   },
+  // ...and the same as an untagged template literal.
   {
-    selector: "CallExpression[callee.property.name='execute'][arguments.0.type='TemplateLiteral']",
-    message: RAW_SQL_IN_TESTS_MESSAGE,
-  },
-  {
-    selector: "CallExpression[callee.property.name='query'][arguments.0.type='Literal']",
-    message: RAW_SQL_IN_TESTS_MESSAGE,
-  },
-  {
-    selector: "CallExpression[callee.property.name='query'][arguments.0.type='TemplateLiteral']",
+    selector: `CallExpression[arguments.0.quasis.0.value.raw=/${RAW_SQL_STATEMENT_PATTERN}/i]`,
     message: RAW_SQL_IN_TESTS_MESSAGE,
   },
 ];
@@ -370,7 +375,11 @@ export default tseslint.config(
   //     schema-level test-support SQL — a `truncate … restart identity cascade`
   //     reset helper, a sequence reset — belongs in the same bucket and is
   //     exempted here, by path, with a comment saying why.
-  // Anything that seeds or reads a ROW goes through a factory or the builder.
+  // Both exemptions are whole-FILE, which is the honest cost of a path
+  // exemption: an exempted file is also the one place a stray `insert into`
+  // would be invisible. Keep them small and single-purpose for that reason —
+  // the rule elsewhere is that seeding or reading a ROW goes through a factory
+  // or the builder.
   {
     files: ['**/*.test.ts', '**/*.spec.ts', '**/*.testing.ts'],
     ignores: ['src/infra/db/schema.test.ts', 'src/infra/db/pglite.testing.ts'],

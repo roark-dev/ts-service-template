@@ -31,8 +31,9 @@ resource; replace it with your real domain.
   use in-memory fakes, db tests run the real committed migrations on pglite,
   HTTP tests go through supertest.
 - **Seed rows through the factories** in `src/infra/db/factories.testing.ts`,
-  never raw SQL (lint-banned in tests, in every form it takes) and never the
-  writer a test is exercising — where the write IS the subject, call the repo.
+  never raw SQL (lint-banned in tests in every spelling that has a one-line
+  typed form) and never the writer a test is exercising — where the write IS
+  the subject, call the repo.
   Add a table's factory there when a second suite needs it, and
   keep its defaults fixed — a hidden counter makes outcomes depend on test
   order. `factories.testing.test.ts` pins that bare defaults still insert.

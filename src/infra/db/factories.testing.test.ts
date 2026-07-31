@@ -37,13 +37,17 @@ describe('insertTask', () => {
     const row = await insertTask(testDb.db);
 
     expect(row.id).toMatch(/^[0-9a-f-]{36}$/);
-    const persisted = requireRow(await testDb.db.select().from(tasks));
-    expect(persisted).toMatchObject({ id: row.id, title: row.title, status: row.status });
-    // A raw select hands back the Postgres wire rendering of a timestamptz
-    // (`2026-01-01 00:00:00+00`) while insertTask normalizes to ISO, so these
-    // agree on the instant, not on the spelling — see the factory's header.
-    expect(isoToMs(persisted.createdAt)).toBe(isoToMs(row.createdAt));
-    expect(isoToMs(persisted.updatedAt)).toBe(isoToMs(row.updatedAt));
+    const persisted = await testDb.db.select().from(tasks);
+    const only = requireRow(persisted);
+    // Compared as a whole ROW, not field by field: a column added to the schema
+    // and missed by the factory has to fail here, and a `toMatchObject` on a
+    // hand-listed subset would sail straight past it. The timestamps are the
+    // one deliberate exception — a raw select hands back the Postgres wire
+    // rendering (`2026-01-01 00:00:00+00`) while insertTask normalizes to ISO,
+    // so they are compared as instants just below.
+    expect(persisted).toEqual([{ ...row, createdAt: only.createdAt, updatedAt: only.updatedAt }]);
+    expect(isoToMs(only.createdAt)).toBe(isoToMs(row.createdAt));
+    expect(isoToMs(only.updatedAt)).toBe(isoToMs(row.updatedAt));
   });
 
   it('applies overrides over the defaults, leaving the rest intact', async () => {
@@ -64,6 +68,13 @@ describe('insertTask', () => {
 
     expect(row.createdAt).toBe(createdAt);
     expect(isoToMs(row.createdAt)).toBe(1_750_000_000_000);
+
+    // The divergence from what a raw select returns is deliberate, so pin it:
+    // dropping the normalization as a "simplification" must fail here rather
+    // than quietly hand every fork the wire format back.
+    const only = requireRow(await testDb.db.select().from(tasks));
+    expect(only.createdAt).not.toBe(createdAt);
+    expect(isoToMs(only.createdAt)).toBe(1_750_000_000_000);
   });
 
   it('defaults are fixed, so two bare calls differ only in the db-assigned id', async () => {
