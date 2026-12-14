@@ -11,7 +11,7 @@ let repo: TaskRepo;
 
 beforeAll(async () => {
   testDb = await createMigratedTestDb();
-  repo = createTaskRepo(testDb.db);
+  repo = createTaskRepo(testDb.db, null);
 });
 
 beforeEach(async () => {
@@ -82,6 +82,7 @@ describe('list', () => {
 
     const titles = (await repo.list(2)).map((t) => t.title);
     expect(titles).toEqual(['first', 'second']);
+    expect((await repo.list(2, 2)).map((task) => task.title)).toEqual(['third']);
   });
 });
 
@@ -93,7 +94,7 @@ describe('setStatus', () => {
       updatedAt: msToIso(T0),
     });
 
-    const updated = await repo.setStatus(seeded.id, 'in_progress', T0 + 500);
+    const updated = await repo.setStatus(seeded.id, 'in_progress', T0 + 500, 'pending');
     expect(updated).toEqual({
       id: seeded.id,
       title: 'move me',
@@ -103,9 +104,15 @@ describe('setStatus', () => {
     });
   });
 
+  it('does not overwrite a terminal state after a stale read', async () => {
+    const task = await insertTask(testDb.db, { status: 'canceled' });
+    await expect(repo.setStatus(task.id, 'in_progress', T0, 'pending')).resolves.toBeUndefined();
+    await expect(repo.getById(task.id)).resolves.toMatchObject({ status: 'canceled' });
+  });
+
   it('returns undefined for a missing id', async () => {
     await expect(
-      repo.setStatus('00000000-0000-4000-8000-000000000000', 'done', T0),
+      repo.setStatus('00000000-0000-4000-8000-000000000000', 'done', T0, 'pending'),
     ).resolves.toBeUndefined();
   });
 });
@@ -143,4 +150,12 @@ describe('cancelStalePending', () => {
   it('returns 0 when nothing qualifies', async () => {
     await expect(repo.cancelStalePending(T0, T0)).resolves.toBe(0);
   });
+});
+
+it('does not list, return or change unassigned tasks for another owner', async () => {
+  const unassigned = await insertTask(testDb.db);
+  const other = createTaskRepo(testDb.db, 'other');
+  await expect(other.list(10)).resolves.toEqual([]);
+  await expect(other.getById(unassigned.id)).resolves.toBeUndefined();
+  await expect(other.setStatus(unassigned.id, 'done', T0, 'pending')).resolves.toBeUndefined();
 });

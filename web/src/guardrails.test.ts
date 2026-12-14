@@ -1,0 +1,52 @@
+// @vitest-environment node
+import { ESLint } from 'eslint';
+import { describe, expect, it } from 'vitest';
+
+const eslint = new ESLint();
+async function rules(path: string, source: string) {
+  const [file] = await eslint.lintText(source, { filePath: 'src/' + path });
+  return file?.messages.map((message) => message.ruleId);
+}
+describe('web conventions', () => {
+  it.each([
+    ['features/tasks/logic/a.ts', "import {useState} from 'react'"],
+    ['features/tasks/logic/a.ts', "import {x} from '../hooks/x'"],
+    ['features/tasks/components/a.ts', "import {x} from '../stores/x'"],
+    ['features/tasks/stores/a.ts', "import {x} from '../../../api/client'"],
+    ['features/tasks/stores/a.ts', "import {create} from 'zustand/vanilla'"],
+    ['features/tasks/stores/a.ts', 'createUiStore(write=>({reset:()=>write({})}))'],
+    ['features/tasks/stores/a.ts', 'createUiStore(set=>({set}))'],
+    ['features/tasks/stores/a.ts', 'createUiStore(set=>{set({});return {}})'],
+    ['features/tasks/hooks/a.ts', 'store.useSelector(state=>state)'],
+    ['features/tasks/stores/a.ts', 'set({filter:"all"})'],
+    ['features/tasks/hooks/a.ts', 'filters.useSelector()'],
+    ['features/tasks/hooks/a.ts', 'store.setState({})'],
+    ['features/tasks/hooks/a.ts', "import {x} from '../../other/components/x'"],
+    ['routes/a.ts', "import('../features/tasks/logic/x')"],
+    ['routes/a.ts', "import {x} from '../../../src/infra/db/auth'"],
+    ['routes/a.ts', "import posthog from 'posthog-js'"],
+    ['routes/a.ts', "import {initializeFaro} from '@grafana/faro-web-sdk'"],
+    ['routes/a.ts', "fetch('/tasks')"],
+    ['routes/a.ts', 'process.env.APP_ORIGIN'],
+    ['routes/a.ts', 'import.meta.env.VITE_SECRET'],
+  ])('blocks %s: %s', async (path, source) => {
+    expect(await rules(path, source)).toContain('web/architecture');
+  });
+  it.each([
+    '<div style={{color:"red"}}/>',
+    '<div className="p-[1px]"/>',
+    'cn("md:w-[42rem]")',
+    'cva("bg-(--custom)")',
+  ])('blocks %s', async (source) => {
+    expect(await rules('routes/a.tsx', source)).toContain('web/tokens');
+  });
+  it('requires a reason for disables', async () => {
+    expect(await rules('routes/a.ts', '// oxlint-disable no-console')).toContain('web/reasons');
+  });
+  it('permits real boundaries, actions and tokens', async () => {
+    expect(
+      await rules('features/tasks/stores/a.ts', 'createUiStore(set=>({reset:()=>set({})}))'),
+    ).toEqual([]);
+    expect(await rules('routes/a.tsx', '<p className="data-[state=active]:p-4"/>')).toEqual([]);
+  });
+});

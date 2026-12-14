@@ -1,14 +1,15 @@
+import { sql } from 'drizzle-orm';
+import { getTableConfig } from 'drizzle-orm/pg-core';
 /**
  * Schema tests on pglite: the committed drizzle-kit migrations must apply
  * cleanly to an empty database of the pinned Postgres major, the enum must
  * stay in lockstep with the domain tuple, and the constraints that protect
  * ingestion (NOT NULL, enum membership) must actually reject bad rows.
  */
-import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TASK_STATUSES } from '../../domain/task.js';
 import { createMigratedTestDb, type TestDb } from './pglite.testing.js';
-import { taskStatus, tasks } from './schema.js';
+import { account, session, verification, taskStatus, tasks } from './schema.js';
 
 let testDb: TestDb;
 
@@ -75,5 +76,17 @@ describe('migrations', () => {
       ),
       /invalid input value for enum/i,
     );
+  });
+});
+
+it('indexes each lookup and cascades account data when a user is removed', () => {
+  for (const table of [account, session, tasks]) {
+    const config = getTableConfig(table);
+    expect(config.indexes[0]?.config.columns[0]).toMatchObject({ name: 'user_id' });
+    expect(config.foreignKeys[0]?.reference().foreignTable).toBeDefined();
+    expect(config.foreignKeys[0]?.onDelete).toBe('cascade');
+  }
+  expect(getTableConfig(verification).indexes[0]?.config.columns[0]).toMatchObject({
+    name: 'identifier',
   });
 });

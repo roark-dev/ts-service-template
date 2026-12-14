@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { InvalidTitleError, InvalidTransitionError } from '../domain/errors.js';
 import type { Task, TaskStatus } from '../domain/task.js';
 import type { Clock } from '../shared/clock.js';
-import { createTaskService, TaskNotFoundError, type TaskRepo } from './task-service.js';
+import {
+  createTaskService,
+  TaskChangedError,
+  TaskNotFoundError,
+  type TaskRepo,
+} from './task-service.js';
 
 /** Deterministic clock: each read advances 1ms so ordering is observable. */
 function tickingClock(startMs: number): Clock {
@@ -22,13 +27,15 @@ function inMemoryRepo(): TaskRepo & { rows: Map<string, Task> } {
       return Promise.resolve(task);
     },
     getById: async (id) => Promise.resolve(rows.get(id)),
-    list: async (limit) =>
+    list: async (limit, offset = 0) =>
       Promise.resolve(
-        [...rows.values()].toSorted((a, b) => a.createdAtMs - b.createdAtMs).slice(0, limit),
+        [...rows.values()]
+          .toSorted((a, b) => a.createdAtMs - b.createdAtMs)
+          .slice(offset, offset + limit),
       ),
-    setStatus: async (id, status, updatedAtMs) => {
+    setStatus: async (id, status, updatedAtMs, expected) => {
       const existing = rows.get(id);
-      if (existing === undefined) return Promise.resolve(undefined);
+      if (existing?.status !== expected) return Promise.resolve(undefined);
       const updated: Task = { ...existing, status, updatedAtMs };
       rows.set(id, updated);
       return Promise.resolve(updated);
@@ -93,6 +100,7 @@ describe('listTasks', () => {
     await service.createTask('third');
     const titles = (await service.listTasks(2)).map((t) => t.title);
     expect(titles).toEqual(['first', 'second']);
+    expect((await service.listTasks(2, 2)).map((task) => task.title)).toEqual(['third']);
   });
 });
 
@@ -121,13 +129,27 @@ describe('transitionTask', () => {
     );
   });
 
+  it('does not overwrite a concurrent worker cancellation', async () => {
+    const { repo, service } = makeService();
+    const task = await service.createTask('a');
+    const set = repo.setStatus.bind(repo);
+    repo.setStatus = async (...args) => {
+      repo.rows.set(task.id, { ...task, status: 'canceled' });
+      return set(...args);
+    };
+    await expect(service.transitionTask(task.id, 'in_progress')).rejects.toBeInstanceOf(
+      TaskChangedError,
+    );
+    expect(repo.rows.get(task.id)?.status).toBe('canceled');
+  });
+
   it('surfaces a row that vanished between read and write as not-found', async () => {
     const { repo, service } = makeService();
     const created = await service.createTask('a');
     const stealthyDelete = repo.setStatus.bind(repo);
-    repo.setStatus = async (id, status, updatedAtMs) => {
+    repo.setStatus = async (id, status, updatedAtMs, expected) => {
       repo.rows.delete(created.id);
-      return stealthyDelete(id, status, updatedAtMs);
+      return stealthyDelete(id, status, updatedAtMs, expected);
     };
     await expect(service.transitionTask(created.id, 'in_progress')).rejects.toBeInstanceOf(
       TaskNotFoundError,

@@ -21,6 +21,13 @@ export class TaskNotFoundError extends Error {
   }
 }
 
+export class TaskChangedError extends Error {
+  constructor(readonly id: string) {
+    super(`Task changed: ${id}`);
+    this.name = 'TaskChangedError';
+  }
+}
+
 /** The persistence port app/ depends on — implemented by infra/db/task-repo.ts. */
 export interface TaskRepo {
   insert(row: {
@@ -30,8 +37,13 @@ export interface TaskRepo {
     updatedAtMs: number;
   }): Promise<Task>;
   getById(id: string): Promise<Task | undefined>;
-  list(limit: number): Promise<Task[]>;
-  setStatus(id: string, status: TaskStatus, updatedAtMs: number): Promise<Task | undefined>;
+  list(limit: number, offset?: number): Promise<Task[]>;
+  setStatus(
+    id: string,
+    status: TaskStatus,
+    updatedAtMs: number,
+    expected: TaskStatus,
+  ): Promise<Task | undefined>;
   /** Cancel pending tasks created strictly before the cutoff; returns the count. */
   cancelStalePending(cutoffMs: number, updatedAtMs: number): Promise<number>;
 }
@@ -41,10 +53,10 @@ export interface TaskService {
   getTask(id: string): Promise<Task>;
   /**
    * List tasks oldest-first, at most `limit`. The cap is edge policy: the
-   * wire contract (infra/http/contract.ts) validates 1..MAX_LIST_LIMIT and
+   * wire contract (shared/tasks.ts) validates 1..MAX_LIST_LIMIT and
    * the limit arrives here as a value — the same pattern as time via Clock.
    */
-  listTasks(limit: number): Promise<Task[]>;
+  listTasks(limit: number, offset?: number): Promise<Task[]>;
   transitionTask(id: string, to: TaskStatus): Promise<Task>;
   /** The worker's maintenance pass; returns how many tasks were canceled. */
   cancelStaleTasks(staleAfterMs: number): Promise<number>;
@@ -70,8 +82,8 @@ export function createTaskService(deps: { repo: TaskRepo; clock: Clock }): TaskS
       return task;
     },
 
-    async listTasks(limit) {
-      return repo.list(limit);
+    async listTasks(limit, offset) {
+      return repo.list(limit, offset);
     },
 
     async transitionTask(id, to) {
@@ -80,10 +92,12 @@ export function createTaskService(deps: { repo: TaskRepo; clock: Clock }): TaskS
       if (!canTransition(task.status, to)) {
         throw new InvalidTransitionError(task.status, to);
       }
-      const updated = await repo.setStatus(id, to, clock.nowMs());
-      // The row can vanish between read and write (concurrent delete); surface
-      // that as not-found rather than returning the stale pre-image.
-      if (updated === undefined) throw new TaskNotFoundError(id);
+      // The worker or another request may have moved the task since the read.
+      const updated = await repo.setStatus(id, to, clock.nowMs(), task.status);
+      if (updated === undefined) {
+        if ((await repo.getById(id)) === undefined) throw new TaskNotFoundError(id);
+        throw new TaskChangedError(id);
+      }
       return updated;
     },
 

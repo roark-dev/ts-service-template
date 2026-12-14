@@ -3,19 +3,18 @@
 ## Setup
 
 ```sh
-nvm use                # Node 22 (.nvmrc)
-npm install            # also wires .githooks via the prepare script
-docker compose up -d   # local Postgres
-cp env.example .env
-npm run db:migrate
+nvm use                # Node 22.22.2+ in the 22 series
+npm ci                 # wires .githooks with prepare
+npm run setup          # creates .env, starts Postgres and migrates
+npm run dev            # starts the API and web app
 ```
 
-Run things: `npm run api`, `npm run worker`, `npm run test:watch`.
+Read [AGENTS.md](AGENTS.md) before editing the web app. See the [README](README.md#verify-a-fork) for the browser tests.
 
 ## The bar for merging
 
 1. **CI green** — `npm run check` (typecheck, oxlint + eslint, knip, prettier,
-   full tests with coverage ratchets) plus the build, the docker image, and
+   full tests with coverage ratchets) plus the production build, Playwright, the Docker image and
    commitlint. Branch protection should require every job in
    `.github/workflows/ci.yml`.
 2. **Tests ride with behavior** — any behavior change carries its tests in the

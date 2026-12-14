@@ -59,6 +59,8 @@ export default defineConfig({
         // nothing to unit-test without standing up the whole process.
         'src/api/index.ts',
         'src/worker/index.ts',
+        // Only connects stdio. The same MCP tools run over linked transports in server.test.ts.
+        'src/mcp/index.ts',
       ],
       // Thresholds are RATCHETS: they defend a reached state, never an
       // aspiration (docs/adr/0003). Raise them as real coverage rises; never

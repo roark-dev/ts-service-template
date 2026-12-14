@@ -1,51 +1,13 @@
 /**
- * The wire contract (see CONTEXT.md): everything a client can observe at the
- * HTTP edge, declared as schemas — request bodies, query parameters, response
- * shapes, and the error registry. The domain model is never the wire format:
- * a shape crosses the edge only by being declared here, and a response that
- * fails its schema is a bug (ResponseContractViolation → opaque 500), never a
- * client error.
- *
- * app.ts consumes this module; resource #2 copies this pattern (its own
- * schemas + registry entries) rather than growing an instanceof chain.
+ * Express-only response schemas and the shared error registry.
+ * tRPC and MCP parse the task schemas in shared/tasks.ts.
  */
 import type { Response } from 'express';
 import { isHttpError } from 'http-errors';
 import { z } from 'zod';
-import { TaskNotFoundError } from '../../app/task-service.js';
+import { TaskChangedError, TaskNotFoundError } from '../../app/task-service.js';
 import { InvalidTitleError, InvalidTransitionError } from '../../domain/errors.js';
-import { TASK_STATUSES } from '../../domain/task.js';
 
-/**
- * The list cap is edge policy and lives here, not in the use-case module:
- * TaskService.listTasks receives it as a value (the same pattern as time via
- * Clock). ListQuery enforces the bound — the service trusts its caller.
- */
-export const MAX_LIST_LIMIT = 100;
-
-// --- Ingress: request schemas. Strict everywhere — unknown fields and
-// unknown query params are rejected, not silently dropped.
-
-export const CreateTaskBody = z.strictObject({ title: z.string() });
-export const TransitionBody = z.strictObject({ to: z.enum(TASK_STATUSES) });
-export const IdParam = z.uuid();
-export const ListQuery = z.strictObject({
-  limit: z.coerce.number().int().min(1).max(MAX_LIST_LIMIT).default(MAX_LIST_LIMIT),
-});
-
-// --- Egress: response schemas. Parsing on the way out both validates and
-// PROJECTS — z.object strips undeclared keys, so a field reaches the wire
-// only by being declared here.
-
-export const TaskWire = z.object({
-  id: z.uuid(),
-  title: z.string(),
-  status: z.enum(TASK_STATUSES),
-  createdAtMs: z.number(),
-  updatedAtMs: z.number(),
-});
-/** Oldest first (created_at, then id — see infra/db/task-repo.ts `list`). */
-export const TaskListWire = z.array(TaskWire).max(MAX_LIST_LIMIT);
 export const HealthWire = z.strictObject({ status: z.literal('ok') });
 export const NotFoundWire = z.strictObject({ error: z.literal('not_found'), path: z.string() });
 
@@ -69,7 +31,7 @@ export function parseWire<S extends z.ZodType>(schema: S, value: unknown): z.out
   return parsed.data;
 }
 
-/** The ONE egress point: every success response crosses the seam here. */
+/** Validate Express health and fallback responses. */
 export function send<S extends z.ZodType>(
   res: Response,
   status: number,
@@ -91,13 +53,6 @@ export interface WireError {
 
 /** An entry is a matcher: the wire response for `err`, or undefined. */
 type ErrorMapping = (err: unknown) => WireError | undefined;
-
-function ofClass<E extends object>(
-  ctor: abstract new (...args: never[]) => E,
-  toWire: (err: E) => WireError,
-): ErrorMapping {
-  return (err) => (err instanceof ctor ? toWire(err) : undefined);
-}
 
 /**
  * express.json() failures arrive as http-errors: constructed HttpErrors for
@@ -124,25 +79,22 @@ const httpErrorPassthrough: ErrorMapping = (err) => {
   return { status: err.statusCode, body: { error: slug ?? 'request_failed' } };
 };
 
-const ERROR_REGISTRY: readonly ErrorMapping[] = [
-  ofClass(z.ZodError, (err) => ({
-    status: 400,
-    body: { error: 'invalid_request', issues: z.flattenError(err) },
-  })),
-  ofClass(InvalidTitleError, (err) => ({
-    status: 400,
-    body: { error: 'invalid_title', message: err.message },
-  })),
-  ofClass(TaskNotFoundError, (err) => ({
-    status: 404,
-    body: { error: 'task_not_found', id: err.id },
-  })),
-  ofClass(InvalidTransitionError, (err) => ({
-    status: 409,
-    body: { error: 'invalid_transition', from: err.from, to: err.to },
-  })),
-  httpErrorPassthrough,
-];
+export function resolveTaskError(err: unknown) {
+  if (err instanceof InvalidTitleError)
+    return { status: 400, body: { error: 'invalid_title', message: err.message } } as const;
+  if (err instanceof TaskNotFoundError)
+    return { status: 404, body: { error: 'task_not_found', id: err.id } } as const;
+  if (err instanceof TaskChangedError)
+    return { status: 409, body: { error: 'task_changed', id: err.id } } as const;
+  if (err instanceof InvalidTransitionError)
+    return {
+      status: 409,
+      body: { error: 'invalid_transition', from: err.from, to: err.to },
+    } as const;
+  return undefined;
+}
+
+const ERROR_REGISTRY: readonly ErrorMapping[] = [resolveTaskError, httpErrorPassthrough];
 
 /** Resolve an error to its wire response; undefined means "our bug" → 500. */
 export function resolveWireError(err: unknown): WireError | undefined {

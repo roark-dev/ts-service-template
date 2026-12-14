@@ -22,7 +22,7 @@ const live = connectLiveDb({
     logger.error({ err }, 'pg pool error');
   },
 });
-const tasks = createTaskService({ repo: createTaskRepo(live.db), clock: systemClock });
+const tasks = createTaskService({ repo: createTaskRepo(live.db, null), clock: systemClock });
 
 const loop = startLoop({
   intervalMs: config.workerIntervalMs,

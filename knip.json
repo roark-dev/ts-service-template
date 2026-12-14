@@ -1,6 +1,18 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "project": ["src/**/*.ts"],
+  "entry": [
+    "web/src/router.tsx",
+    "web/src/routes/**/*.tsx",
+    "web/src/**/*.test.{ts,tsx}",
+    "web/e2e/**/*.ts",
+    "web/*.config.{ts,mjs}"
+  ],
+  "project": [
+    "src/**/*.ts",
+    "web/src/**/*.{ts,tsx,css}",
+    "web/e2e/**/*.ts",
+    "web/*.config.{ts,mjs}"
+  ],
   // pino-pretty is a DEV-ONLY transport, opt-in behind LOG_PRETTY and never
   // bundled into the --omit=dev prod image. src/shared/logger.ts names it only
   // as the string 'pino-pretty' (a pino transport target), which knip cannot

@@ -16,14 +16,8 @@ import createError from 'http-errors';
 import { describe, expect, it } from 'vitest';
 import * as taskServiceModule from '../../app/task-service.js';
 import * as domainErrorsModule from '../../domain/errors.js';
-import {
-  ListQuery,
-  MAX_LIST_LIMIT,
-  parseWire,
-  resolveWireError,
-  ResponseContractViolation,
-  TaskWire,
-} from './contract.js';
+import { ListQuery, MAX_LIST_LIMIT, TaskWire } from '../../shared/tasks.js';
+import { parseWire, resolveWireError, ResponseContractViolation } from './contract.js';
 
 const UUID = '00000000-0000-4000-8000-000000000001';
 
@@ -138,18 +132,16 @@ describe('ListQuery', () => {
     expect(ListQuery.parse({})).toEqual({ limit: MAX_LIST_LIMIT });
   });
 
-  it('coerces a numeric string', () => {
-    expect(ListQuery.parse({ limit: '5' })).toEqual({ limit: 5 });
+  it('accepts only JSON numbers', () => {
+    expect(ListQuery.parse({ limit: 5 })).toEqual({ limit: 5 });
+    expect(ListQuery.safeParse({ limit: '5' }).success).toBe(false);
   });
 
-  it.each([['0'], [String(MAX_LIST_LIMIT + 1)], ['abc'], ['1.5'], ['-1']])(
-    'rejects limit=%s',
-    (bad) => {
-      expect(ListQuery.safeParse({ limit: bad }).success).toBe(false);
-    },
-  );
+  it.each([[0], [MAX_LIST_LIMIT + 1], ['abc'], [1.5], [-1]])('rejects limit=%s', (bad) => {
+    expect(ListQuery.safeParse({ limit: bad }).success).toBe(false);
+  });
 
   it('rejects unknown query params (strict edge — same rule as bodies)', () => {
-    expect(ListQuery.safeParse({ limit: '5', foo: 'bar' }).success).toBe(false);
+    expect(ListQuery.safeParse({ limit: 5, foo: 'bar' }).success).toBe(false);
   });
 });

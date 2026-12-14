@@ -175,6 +175,8 @@ export default tseslint.config(
   {
     ignores: [
       'dist/**',
+      'web/**',
+      '.tanstack/**',
       'node_modules/**',
       'coverage/**',
       // Stryker's copy-of-the-repo sandbox + HTML report; transient,
@@ -438,7 +440,14 @@ export default tseslint.config(
               message: 'domain/ is pure: only relative imports within domain/.',
             },
             {
-              group: ['**/infra/**', '**/app/**', '**/api/**', '**/worker/**', '**/shared/**'],
+              group: [
+                '**/infra/**',
+                '**/app/**',
+                '**/api/**',
+                '**/worker/**',
+                '**/mcp/**',
+                '**/shared/**',
+              ],
               message: 'domain/ is pure: import only from domain/.',
             },
             // Superset of the SQL baseline — see the flat-config trap note. The
@@ -463,7 +472,14 @@ export default tseslint.config(
           // Superset of the SQL baseline — see the flat-config trap note.
           patterns: [
             {
-              group: ['**/infra/**', '**/app/**', '**/api/**', '**/worker/**', '**/shared/**'],
+              group: [
+                '**/infra/**',
+                '**/app/**',
+                '**/api/**',
+                '**/worker/**',
+                '**/mcp/**',
+                '**/shared/**',
+              ],
               message: 'domain/ tests are pure: no imports from other layers.',
             },
             ...restrictedSqlImportPatternsBase,
@@ -512,7 +528,7 @@ export default tseslint.config(
             ...restrictedSqlImportPatternsBase,
             ...restrictedTestingImportPatternBase,
             {
-              group: ['**/api/**', '**/worker/**'],
+              group: ['**/api/**', '**/worker/**', '**/mcp/**'],
               message:
                 'infra/ must not import the entrypoint shells (api/, worker/) — they are the rightmost layer (ADR-0002).',
             },
@@ -534,7 +550,7 @@ export default tseslint.config(
           patterns: [
             ...restrictedTestingImportPatternBase,
             {
-              group: ['**/api/**', '**/worker/**'],
+              group: ['**/api/**', '**/worker/**', '**/mcp/**'],
               message:
                 'db/ modules must not import the entrypoint shells (api/, worker/) — they are the rightmost layer (ADR-0002).',
             },
@@ -557,7 +573,7 @@ export default tseslint.config(
             ...restrictedSqlImportPatternsBase,
             ...restrictedTestingImportPatternBase,
             {
-              group: ['**/app/**', '**/infra/**', '**/api/**', '**/worker/**'],
+              group: ['**/app/**', '**/infra/**', '**/api/**', '**/worker/**', '**/mcp/**'],
               message:
                 'shared/ is a leaf layer: it must not import app/, infra/, or the entrypoints (ADR-0002).',
             },
@@ -578,7 +594,7 @@ export default tseslint.config(
           patterns: [
             ...restrictedTestingImportPatternBase,
             {
-              group: ['**/app/**', '**/infra/**', '**/api/**', '**/worker/**'],
+              group: ['**/app/**', '**/infra/**', '**/api/**', '**/worker/**', '**/mcp/**'],
               message:
                 'shared/ is a leaf layer: it must not import app/, infra/, or the entrypoints (ADR-0002).',
             },
@@ -601,7 +617,7 @@ export default tseslint.config(
             ...restrictedSqlImportPatternsBase,
             ...restrictedTestingImportPatternBase,
             {
-              group: ['**/infra/**', '**/api/**', '**/worker/**'],
+              group: ['**/infra/**', '**/api/**', '**/worker/**', '**/mcp/**'],
               message:
                 'app/ depends on ports it declares; infra/ implements them. Inject the adapter from the shell instead of importing infra/ (ADR-0002).',
             },
@@ -621,7 +637,7 @@ export default tseslint.config(
           patterns: [
             ...restrictedSqlImportPatternsBase,
             {
-              group: ['**/infra/**', '**/api/**', '**/worker/**'],
+              group: ['**/infra/**', '**/api/**', '**/worker/**', '**/mcp/**'],
               message:
                 'app/ tests run against in-memory fakes of the ports, not infra/ adapters (CLAUDE.md test discipline).',
             },

@@ -1,23 +1,96 @@
 # ts-service-template
 
-An opinionated TypeScript + Postgres service template. Fork it, rename it,
-replace the example "tasks" slice with your domain — and inherit a toolchain
-where the architecture is **enforced by machines, not by review comments**.
-
-It ships a runnable HTTP API (Express) and a background worker sharing one
-layered core, with every opinion below wired in and passing.
+Start a full-stack TypeScript app with one npm install. The sample app,
+Ridgeline, lets you create an account, add private tasks, filter them
+and change their status.
 
 ## Quick start
 
+Use Node 22.22.2 or newer in the 22 series and Docker with Compose.
+
 ```sh
-nvm use && npm install       # Node 22; also wires the git hooks
-docker compose up -d         # local Postgres (major pinned to match pglite)
-cp env.example .env          # loaded by the npm scripts (--env-file-if-exists)
-npm run db:migrate
-npm run api                  # http://localhost:3000/health
-npm run worker               # stale-task sweeper, in another shell
-npm run check                # the full quality gate
+nvm use
+npm ci
+npm run setup
+npm run dev
 ```
+
+Open [localhost:5173](http://localhost:5173) and select **Create an account**.
+The API listens on port 3000. PostgreSQL uses port 5432.
+The separate worker starts with `npm run worker`. It cancels pending tasks
+older than one day by default.
+
+Setup creates a private `.env` with a random auth secret if the file is absent.
+It starts PostgreSQL 18 and applies the committed migrations.
+For an existing database, run `npm run env:init`, set `DATABASE_URL` and run
+`npm run db:migrate`. Existing env files need a `BETTER_AUTH_SECRET` of at least
+32 characters. Generate one with `openssl rand -hex 32`.
+
+## Web and API
+
+- `web/src/routes/` contains the server-rendered sign-in, task list and task detail routes.
+  TanStack Start generates `routeTree.gen.ts`. Run the web build after a route change.
+- `web/src/features/` contains the auth and task examples. The router creates a fresh
+  tRPC client and Query cache per request. The workspace provides a Zustand filter store.
+- `web/src/components/ui/` contains the local shadcn components. Change theme tokens
+  in `web/src/styles.css` and replace the sample art in `web/public/ridge.svg`.
+- `src/infra/http/router.ts` exports the tRPC router type. Only the type crosses into
+  the browser. Both sides validate data with Zod schemas in `src/shared/`.
+- The browser and API share an origin through Vite's development and preview proxy.
+  `APP_ORIGIN` is the public browser origin. `API_ORIGIN` is the trusted API origin
+  used by SSR and the proxy. Keep the two settings in sync with any port changes.
+  A production host must also forward `/trpc` and `/api/auth` to the API.
+- Better Auth handles email and password sessions. The server gets the task owner
+  from the session. Each user can read and change only their own tasks.
+
+### Upgrade from the HTTP template
+
+This release removes the REST task routes. Run `npm run db:migrate` before the new
+API starts. Existing tasks keep their data and have no owner. Assign owners with a
+reviewed data migration if those tasks should be visible. The health probe remains
+`GET /health`. Auth uses `/api/auth/*`. The tRPC base path is `/trpc`.
+
+| Previous call                | tRPC procedure     | Input                                                                  |
+| ---------------------------- | ------------------ | ---------------------------------------------------------------------- |
+| New                          | `session`          | None. Returns a user or null.                                          |
+| `GET /tasks`                 | `tasks.list`       | `{ limit?: number, offset?: number }` up to 100 per page, oldest first |
+| `GET /tasks/:id`             | `tasks.get`        | `{ id }`                                                               |
+| `POST /tasks`                | `tasks.create`     | `{ title }`                                                            |
+| `POST /tasks/:id/transition` | `tasks.transition` | `{ id, to }`                                                           |
+
+For a trusted local MCP client, set `MCP_USER_ID` to a Better Auth user ID
+and use `npm run --silent mcp` as the stdio command. The only tool is
+`list_tasks`. It calls the same task service as tRPC. Keep this process local.
+It trusts its operator to select the account.
+
+### Optional telemetry
+
+Set `VITE_FARO_URL` to a Faro collector that forwards to your Loki and Grafana stack.
+Set `VITE_POSTHOG_KEY` to a public project key to enable task events. Configure
+replay in PostHog. The client masks all inputs and text marked `data-private` and
+samples 10% of sessions. Set any usage caps with the provider. Both integrations
+are off without settings. Rebuild after changing browser settings.
+
+### Verify a fork
+
+```sh
+npm run check
+npm run build
+npx playwright install chromium
+TEST_DATABASE_URL=postgres://app:app@localhost:5432/app_test npm run test:e2e
+```
+
+Use a separate empty test database. With the local Compose service, create it
+once with `docker compose exec postgres createdb -U app app_test`.
+Stop the dev servers first. Playwright applies migrations, starts the compiled
+API and Vite preview, then checks private routes, keyboard navigation, a phone
+viewport, contrast, accessible names and the 200 KiB gzip budget.
+The tests create accounts and tasks. CI supplies a fresh database.
+
+Read the [project rules](AGENTS.md), [architecture decision](docs/adr/0004-full-stack.md)
+and [template review](docs/template-review.md) for the layer rules and launch decisions.
+Hosting remains open. The Docker image serves the API and worker.
+Use Vite preview for local verification only.
 
 ## What's baked in
 
@@ -29,7 +102,8 @@ src/
   app/       use-cases over ports (interfaces) — tested against in-memory fakes
   infra/db/     the ONLY place SQL/ORM imports are legal; 100% per-file coverage
   infra/http/   Express surface; strict Zod at the edge, one error→status map
-  api/ worker/  wiring shells: config + construction + signals, zero logic
+  infra/mcp/    local read-only tool adapter
+  api/ worker/ mcp/  wiring shells: config + construction + signals, zero logic
   shared/    confined ambient access (see below)
 ```
 
@@ -69,9 +143,8 @@ every ban fires through the real configs, exemptions included (ADR-0003).
 
 - **Vitest + v8 coverage** with `perFile` thresholds — an aggregate can't hide
   an untested module. `src/**/db/**` and `src/domain/**` are gated at 100%;
-  everything else has a 90% per-file floor. The template itself ships at 100%
-  across the board — the floor's gap is deliberate fork headroom, and floors
-  only ever move up (ADR-0003).
+  other covered backend files have a 90% per-file floor. Web logic and stores
+  have a 90% floor. Hooks have an 80% floor. Components use browser tests.
 - **pglite**: db tests apply the _committed_ drizzle migrations to an embedded
   real Postgres — schema, constraints, and queries are proven, not mocked.
 - **Row factories**: fixture rows are seeded from
@@ -100,14 +173,15 @@ every ban fires through the real configs, exemptions included (ADR-0003).
 
 **Knip** fails the build on unused files, exports, and dependencies.
 **Renovate** keeps deps fresh (weekly grouped minors/patches, gated majors).
-The Docker image installs `--omit=dev`; the phantom-dependency ban is what
-makes that safe.
+The Docker runtime omits dev and optional dependencies. Use direct runtime
+dependencies for everything the API, worker or MCP process imports.
 
 ### Workflow guardrails
 
 - `npm run check` — typecheck ∥ oxlint+eslint ∥ knip ∥ prettier, then the full
   suite with coverage. `check:fast` scopes tests to the diff vs origin/main.
-- Git hooks (auto-wired on install): pre-push runs `check:fast`; commit-msg
+- Git hooks (auto-wired on install): pre-commit formats and lints staged files.
+  Pre-push runs `check:fast`. The commit-msg hook
   enforces conventional commits. CI (`.github/workflows/ci.yml`) is the real
   gate — quality (check + build), docker (the shipped image), and commitlint;
   require them all in branch protection.
@@ -119,11 +193,11 @@ makes that safe.
 1. Rename in `package.json` (`name`, `description`) and this README.
 2. Replace the example slice: `domain/task.ts` → your model,
    `app/task-service.ts` → your use-cases, `infra/db/schema.ts` +
-   `task-repo.ts` → your tables/queries, `infra/http/app.ts` → your routes.
+   `task-repo.ts` → your tables/queries, `infra/http/router.ts` → your procedures.
+   Update the shared schemas, MCP tool, web features and Playwright flows.
    Delete what you don't need — knip will point at anything you orphaned.
-3. Regenerate migrations from a clean slate if you changed the schema:
-   delete `src/infra/db/migrations/*` and run `npm run db:generate`.
-4. Extend `src/shared/config.ts` with your env knobs (it's the only place).
+3. Run `npm run db:generate` after each schema change. Keep applied migrations.
+4. Extend `src/shared/config.ts` for backend settings and `web/src/env.ts` for web settings.
 5. Adjust the mutation-test scope in `stryker.config.mjs` to your domain
    modules; adjust ADR-0002 if your layering genuinely differs.
 6. Keep the ratchets: if a coverage floor blocks you, the answer is a test or
@@ -131,12 +205,14 @@ makes that safe.
 
 ## Scripts
 
-| Script                                  | What                                          |
-| --------------------------------------- | --------------------------------------------- |
-| `check` / `check:fast` / `check:static` | the quality gates                             |
-| `api` / `worker`                        | run the services (tsx)                        |
-| `db:generate` / `db:migrate`            | drizzle-kit diff / apply committed migrations |
-| `test` / `test:watch` / `test:changed`  | vitest with coverage / watch / diff-scoped    |
-| `test:mutation`                         | Stryker over the domain core                  |
-| `lint` / `lint:fix` / `format`          | oxlint+eslint / autofix / prettier            |
-| `build`                                 | tsc → `dist/`                                 |
+| Script                                  | What                                                          |
+| --------------------------------------- | ------------------------------------------------------------- |
+| `check` / `check:fast` / `check:static` | the quality gates                                             |
+| `api` / `worker`                        | run the services (tsx)                                        |
+| `db:generate` / `db:migrate`            | drizzle-kit diff / apply committed migrations                 |
+| `test` / `test:watch` / `test:changed`  | vitest with coverage / watch / diff-scoped                    |
+| `test:mutation`                         | Stryker over the domain core                                  |
+| `lint` / `lint:fix` / `format`          | oxlint+eslint / autofix / prettier                            |
+| `build`                                 | compile the API into `dist/` and the web app into `web/dist/` |
+| `dev` / `web`                           | start the API and Vite together / start Vite only             |
+| `test:e2e`                              | run Chromium against the production build                     |

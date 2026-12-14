@@ -1,0 +1,49 @@
+@import 'tailwindcss' source('./');
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: #fcfcf9;
+  --foreground: #192a27;
+  --primary: #126252;
+  --primary-foreground: white;
+  --muted: #eaf0eb;
+  --muted-foreground: #566762;
+  --input: #bdc9c4;
+  --border: #dbe3de;
+  --ring: #2c8070;
+  --destructive: #b42318;
+}
+.dark {
+  color-scheme: dark;
+  --background: #11211f;
+  --foreground: #edf4f1;
+  --primary: #91e4c9;
+  --primary-foreground: #0c332a;
+  --muted: #233c36;
+  --muted-foreground: #adbfba;
+  --input: #47665d;
+  --border: #324e46;
+  --ring: #7dd3b7;
+  --destructive: #ffa5a5;
+}
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-ink: #113831;
+}
+@layer base {
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+  button:enabled {
+    cursor: pointer;
+  }
+}

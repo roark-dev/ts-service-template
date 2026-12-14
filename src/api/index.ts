@@ -1,3 +1,5 @@
+import { createTaskService } from '../app/task-service.js';
+import { createAuth } from '../infra/db/auth.js';
 /**
  * HTTP service entrypoint (`npm run api`). Coverage-excluded wiring shell
  * (vitest.config.ts): load config, construct dependencies, listen, shut down
@@ -6,15 +8,14 @@
  * in infra/db/task-repo.ts. Anything with logic must be pulled OUT of this
  * shell into a covered module.
  */
-import { createTaskService } from '../app/task-service.js';
 import { connectLiveDb } from '../infra/db/live-db.js';
 import { createTaskRepo } from '../infra/db/task-repo.js';
 import { buildApp } from '../infra/http/app.js';
 import { systemClock } from '../shared/clock.js';
-import { loadConfig } from '../shared/config.js';
+import { loadApiConfig } from '../shared/config.js';
 import { createLogger } from '../shared/logger.js';
 
-const config = loadConfig();
+const config = loadApiConfig();
 const logger = createLogger({ level: config.logLevel, job: 'api', pretty: config.logPretty });
 
 const live = connectLiveDb({
@@ -23,9 +24,11 @@ const live = connectLiveDb({
     logger.error({ err }, 'pg pool error');
   },
 });
-const tasks = createTaskService({ repo: createTaskRepo(live.db), clock: systemClock });
+const auth = createAuth(live.db, config.auth);
+const tasksFor = (userId: string) =>
+  createTaskService({ repo: createTaskRepo(live.db, userId), clock: systemClock });
 
-const server = buildApp({ tasks, logger }).listen(config.port, () => {
+const server = buildApp({ tasksFor, auth, logger }).listen(config.port, () => {
   logger.info({ port: config.port }, 'api listening');
 });
 

@@ -16,7 +16,25 @@ import { buildApp, logOf } from './app.js';
 const UUID = '00000000-0000-4000-8000-000000000001';
 
 /** supertest's res.body is `any`; parse out the id instead of touching it raw. */
-const idOf = (res: { body: unknown }): string => z.object({ id: z.string() }).parse(res.body).id;
+const idOf = (res: { body: unknown }): string =>
+  z.object({ result: z.object({ data: z.object({ id: z.uuid() }) }) }).parse(res.body).result.data
+    .id;
+
+const user = { id: 'alice', name: 'Alice' };
+const auth = {
+  getUser: async () => Promise.resolve(user),
+  handle: (_req: unknown, res: import('express').Response) => {
+    res.sendStatus(204);
+  },
+};
+function makeServer(service: TaskService, logger: pino.Logger) {
+  return buildApp({ auth, tasksFor: () => service, logger });
+}
+const input = (data: unknown) => '?input=' + encodeURIComponent(JSON.stringify(data));
+const list = '/trpc/tasks.list';
+const get = (id: string) => '/trpc/tasks.get' + input({ id });
+const transition = '/trpc/tasks.transition';
+const create = '/trpc/tasks.create';
 
 /** JSON.parse yields `any`; validate each captured log line at the edge. */
 const LogLine = z.looseObject({
@@ -62,7 +80,8 @@ function fakeService(): TaskService & { rows: Map<string, Task> } {
       const task = rows.get(id);
       return task === undefined ? Promise.reject(new TaskNotFoundError(id)) : Promise.resolve(task);
     },
-    listTasks: async (limit) => Promise.resolve([...rows.values()].slice(0, limit)),
+    listTasks: async (limit, offset = 0) =>
+      Promise.resolve([...rows.values()].slice(offset, offset + limit)),
     transitionTask: async (id, to) => {
       const task = rows.get(id);
       if (task === undefined) return Promise.reject(new TaskNotFoundError(id));
@@ -78,9 +97,7 @@ function fakeService(): TaskService & { rows: Map<string, Task> } {
 }
 
 function makeApp(service: TaskService = fakeService()) {
-  return supertest(
-    buildApp({ tasks: service, logger: createLogger({ level: 'silent', job: 'test' }) }),
-  );
+  return supertest(makeServer(service, createLogger({ level: 'silent', job: 'test' })));
 }
 
 describe('GET /health', () => {
@@ -91,33 +108,47 @@ describe('GET /health', () => {
   });
 });
 
-describe('POST /tasks', () => {
-  it('creates a task and returns 201', async () => {
-    const res = await makeApp().post('/tasks').send({ title: '  ship it  ' });
-    expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ title: 'ship it', status: 'pending' });
+it('restricts tasks to signed-in users but allows session discovery and auth', async () => {
+  const app = supertest(
+    buildApp({
+      auth: { ...auth, getUser: async () => Promise.resolve(null) },
+      tasksFor: fakeService,
+      logger: createLogger({ level: 'silent', job: 'test' }),
+    }),
+  );
+  await app.get(list + input({})).expect(401);
+  await app.get('/trpc/session').expect(200, { result: { data: null } });
+  await app.post('/api/auth/sign-in/email').expect(204);
+  await app.get('/tasks').expect(404);
+});
+
+describe('tasks.create', () => {
+  it('creates a task and returns 200', async () => {
+    const res = await makeApp().post(create).send({ title: '  ship it  ' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ result: { data: { title: 'ship it', status: 'pending' } } });
   });
 
-  it('rejects a missing title with 400 and Zod issues', async () => {
-    const res = await makeApp().post('/tasks').send({});
+  it('rejects a missing title with a typed bad request', async () => {
+    const res = await makeApp().post(create).send({});
     expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({ error: 'invalid_request' });
+    expect(res.body).toMatchObject({ error: { data: { code: 'BAD_REQUEST' } } });
   });
 
   it('rejects unknown fields (strict schema — no silent dropping)', async () => {
-    const res = await makeApp().post('/tasks').send({ title: 'x', priority: 'high' });
+    const res = await makeApp().post(create).send({ title: 'x', priority: 'high' });
     expect(res.status).toBe(400);
   });
 
-  it('maps a domain title rejection to 400', async () => {
-    const res = await makeApp().post('/tasks').send({ title: '   ' });
+  it('rejects a whitespace-only title before invoking the service', async () => {
+    const res = await makeApp().post(create).send({ title: '   ' });
     expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({ error: 'invalid_title' });
+    expect(res.body).toMatchObject({ error: { data: { code: 'BAD_REQUEST' } } });
   });
 
   it('rejects malformed JSON with 400, not 500', async () => {
     const res = await makeApp()
-      .post('/tasks')
+      .post(create)
       .set('content-type', 'application/json')
       .send('{"title": ');
     expect(res.status).toBe(400);
@@ -128,7 +159,7 @@ describe('POST /tasks', () => {
     // express.json()'s default limit is 100kb; its entity.too.large failure
     // must reach the client as 413 via the error registry.
     const res = await makeApp()
-      .post('/tasks')
+      .post(create)
       .send({ title: 'x'.repeat(150_000) });
     expect(res.status).toBe(413);
     expect(res.body).toEqual({ error: 'payload_too_large' });
@@ -138,7 +169,7 @@ describe('POST /tasks', () => {
     // body-parser accepts any utf-* charset; only non-utf ones hit
     // charset.unsupported.
     const res = await makeApp()
-      .post('/tasks')
+      .post(create)
       .set('content-type', 'application/json; charset=iso-8859-1')
       .send('{"title":"x"}');
     expect(res.status).toBe(415);
@@ -146,82 +177,101 @@ describe('POST /tasks', () => {
   });
 });
 
-describe('GET /tasks', () => {
+describe('tasks.list', () => {
   it('lists created tasks', async () => {
     const app = makeApp();
-    await app.post('/tasks').send({ title: 'one' });
-    await app.post('/tasks').send({ title: 'two' });
-    const res = await app.get('/tasks');
+    await app.post(create).send({ title: 'one' });
+    await app.post(create).send({ title: 'two' });
+    const res = await app.get(list + input({}));
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject([{ title: 'one' }, { title: 'two' }]);
+    expect(res.body).toMatchObject({ result: { data: [{ title: 'one' }, { title: 'two' }] } });
   });
 
-  it('truncates to ?limit', async () => {
+  it('truncates to the requested limit', async () => {
     const app = makeApp();
-    await app.post('/tasks').send({ title: 'one' });
-    await app.post('/tasks').send({ title: 'two' });
-    const res = await app.get('/tasks?limit=1');
+    await app.post(create).send({ title: 'one' });
+    await app.post(create).send({ title: 'two' });
+    const res = await app.get(list + input({ limit: 1 }));
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject([{ title: 'one' }]);
+    expect(res.body).toMatchObject({ result: { data: [{ title: 'one' }] } });
   });
 
-  it.each(['0', '101', 'abc'])('rejects limit=%s with 400', async (bad) => {
-    const res = await makeApp().get(`/tasks?limit=${bad}`);
+  it('accepts an offset for later pages and rejects a negative offset', async () => {
+    const app = makeApp();
+    await app.post(create).send({ title: 'first' });
+    await app.post(create).send({ title: 'second' });
+    expect((await app.get(list + input({ offset: 1 }))).body).toMatchObject({
+      result: { data: [{ title: 'second' }] },
+    });
+    await app.get(list + input({ offset: -1 })).expect(400);
+  });
+
+  it.each([0, 101, 'abc'])('rejects limit=%s with 400', async (bad) => {
+    const res = await makeApp().get(list + input({ limit: bad }));
     expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({ error: 'invalid_request' });
+    expect(res.body).toMatchObject({ error: { data: { code: 'BAD_REQUEST' } } });
   });
 
   it('rejects unknown query params (strict schema — same rule as bodies)', async () => {
-    const res = await makeApp().get('/tasks?foo=1');
+    const res = await makeApp().get(list + input({ foo: 1 }));
     expect(res.status).toBe(400);
   });
 });
 
-describe('GET /tasks/:id', () => {
+describe('tasks.get', () => {
   it('returns the task for a valid id', async () => {
     const app = makeApp();
-    const created = await app.post('/tasks').send({ title: 'find me' });
-    const res = await app.get(`/tasks/${idOf(created)}`);
+    const created = await app.post(create).send({ title: 'find me' });
+    const res = await app.get(get(idOf(created)));
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ title: 'find me' });
+    expect(res.body).toMatchObject({ result: { data: { title: 'find me' } } });
   });
 
   it('rejects a non-uuid id with 400 before touching the service', async () => {
-    const res = await makeApp().get('/tasks/not-a-uuid');
+    const res = await makeApp().get(get('not-a-uuid'));
     expect(res.status).toBe(400);
   });
 
   it('maps a missing task to 404', async () => {
-    const res = await makeApp().get(`/tasks/${UUID}`);
+    const res = await makeApp().get(get(UUID));
     expect(res.status).toBe(404);
-    expect(res.body).toMatchObject({ error: 'task_not_found', id: UUID });
+    expect(res.body).toMatchObject({
+      error: { data: { code: 'NOT_FOUND', problem: { error: 'task_not_found', id: UUID } } },
+    });
   });
 });
 
-describe('POST /tasks/:id/transition', () => {
+describe('tasks.transition', () => {
   it('applies a legal transition', async () => {
     const app = makeApp();
-    const created = await app.post('/tasks').send({ title: 'move me' });
-    const res = await app.post(`/tasks/${idOf(created)}/transition`).send({ to: 'in_progress' });
+    const created = await app.post(create).send({ title: 'move me' });
+    const res = await app.post(transition).send({ id: idOf(created), to: 'in_progress' });
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ status: 'in_progress' });
+    expect(res.body).toMatchObject({ result: { data: { status: 'in_progress' } } });
   });
 
   it('rejects a status outside the enum with 400', async () => {
-    const res = await makeApp().post(`/tasks/${UUID}/transition`).send({ to: 'paused' });
+    const res = await makeApp().post(transition).send({ id: UUID, to: 'paused' });
     expect(res.status).toBe(400);
   });
 
   it('maps an illegal transition to 409 with the offending edge', async () => {
     const app = makeApp();
-    const created = await app.post('/tasks').send({ title: 'skip ahead' });
-    const res = await app.post(`/tasks/${idOf(created)}/transition`).send({ to: 'done' });
+    const created = await app.post(create).send({ title: 'skip ahead' });
+    const res = await app.post(transition).send({ id: idOf(created), to: 'done' });
     expect(res.status).toBe(409);
-    expect(res.body).toEqual({ error: 'invalid_transition', from: 'pending', to: 'done' });
+    expect(res.body).toMatchObject({
+      error: {
+        data: {
+          code: 'CONFLICT',
+          problem: { error: 'invalid_transition', from: 'pending', to: 'done' },
+        },
+      },
+    });
   });
 
   it('maps a missing task to 404', async () => {
-    const res = await makeApp().post(`/tasks/${UUID}/transition`).send({ to: 'in_progress' });
+    const res = await makeApp().post(transition).send({ id: UUID, to: 'in_progress' });
     expect(res.status).toBe(404);
   });
 });
@@ -230,10 +280,10 @@ describe('unhandled errors', () => {
   it('returns an opaque 500 without leaking the error message', async () => {
     const broken = fakeService();
     broken.listTasks = async () => Promise.reject(new Error('secret internal detail'));
-    const res = await makeApp(broken).get('/tasks');
+    const res = await makeApp(broken).get(list + input({}));
     expect(res.status).toBe(500);
-    expect(res.body).toEqual({ error: 'internal' });
-    expect(JSON.stringify(res.body)).not.toContain('secret');
+    expect(res.body).toMatchObject({ error: { data: { code: 'INTERNAL_SERVER_ERROR' } } });
+    expect(JSON.stringify(res.body)).not.toMatch(/secret|stack/);
   });
 
   it('maps a wire-contract violation to a logged, opaque 500 — never a client 4xx', async () => {
@@ -247,9 +297,9 @@ describe('unhandled errors', () => {
       updatedAtMs: 1,
     };
     broken.getTask = async () => Promise.resolve(malformed);
-    const res = await supertest(buildApp({ tasks: broken, logger })).get(`/tasks/${UUID}`);
+    const res = await supertest(makeServer(broken, logger)).get(get(UUID));
     expect(res.status).toBe(500);
-    expect(res.body).toEqual({ error: 'internal' });
+    expect(res.body).toMatchObject({ error: { data: { code: 'INTERNAL_SERVER_ERROR' } } });
     await new Promise((resolve) => setImmediate(resolve));
     expect(lines.some((l) => l.msg === 'unhandled request error')).toBe(true);
   });
@@ -269,7 +319,7 @@ describe('hardening defaults', () => {
 
   it('access-logs the path without the query string (tokens stay out of logs)', async () => {
     const { logger, lines } = capturingLogger();
-    await supertest(buildApp({ tasks: fakeService(), logger })).get('/health?token=hunter2');
+    await supertest(makeServer(fakeService(), logger)).get('/health?token=hunter2');
     await new Promise((resolve) => setImmediate(resolve));
 
     const completed = lines.find((l) => l.msg === 'request completed');
@@ -302,7 +352,7 @@ describe('request context and access logging', () => {
 
   it('emits one access-log line on completion, carrying method, status, and the request id', async () => {
     const { logger, lines } = capturingLogger();
-    const res = await supertest(buildApp({ tasks: fakeService(), logger })).get('/health');
+    const res = await supertest(makeServer(fakeService(), logger)).get('/health');
     // The server's 'finish' fires as the response flushes; yield once so the
     // listener has run before we assert.
     await new Promise((resolve) => setImmediate(resolve));
@@ -319,10 +369,24 @@ describe('request context and access logging', () => {
     const { logger, lines } = capturingLogger();
     const broken = fakeService();
     broken.listTasks = async () => Promise.reject(new Error('boom'));
-    const res = await supertest(buildApp({ tasks: broken, logger })).get('/tasks');
+    const res = await supertest(makeServer(broken, logger)).get(list + input({}));
     await new Promise((resolve) => setImmediate(resolve));
 
     const errorLine = lines.find((l) => l.msg === 'unhandled request error');
     expect(errorLine?.reqId).toBe(res.headers['x-request-id']);
   });
+});
+
+it('also hides failures outside tRPC', async () => {
+  const app = buildApp({
+    logger: createLogger({ level: 'silent', job: 'test' }),
+    tasksFor: fakeService,
+    auth: {
+      ...auth,
+      handle: () => {
+        throw new Error('secret');
+      },
+    },
+  });
+  await supertest(app).get('/api/auth/get-session').expect(500, { error: 'internal' });
 });

@@ -4,5 +4,9 @@ coverage/
 reports/
 .stryker-tmp/
 .env
+.env.*
 *.log
 .DS_Store
+.tanstack/
+test-results/
+playwright-report/

@@ -5,3 +5,9 @@ node_modules
 reports
 src/infra/db/migrations
 package-lock.json
+web/dist
+web/coverage
+web/src/routeTree.gen.ts
+.tanstack
+test-results
+playwright-report

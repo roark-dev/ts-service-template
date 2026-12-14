@@ -57,3 +57,20 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     shutdownGraceMs: parsed.data.SHUTDOWN_GRACE_MS,
   };
 }
+
+const AuthEnv = z.object({
+  BETTER_AUTH_SECRET: z.string().min(32),
+  APP_ORIGIN: z
+    .url({ protocol: /^https?$/ })
+    .refine((value) => new URL(value).origin === value)
+    .default('http://localhost:5173'),
+});
+
+export function loadApiConfig(env: Record<string, string | undefined> = process.env) {
+  const { BETTER_AUTH_SECRET: secret, APP_ORIGIN: origin } = AuthEnv.parse(env);
+  return { ...loadConfig(env), auth: { secret, origin } };
+}
+
+export function loadMcpOwner(env: Record<string, string | undefined> = process.env): string {
+  return z.object({ MCP_USER_ID: z.string().trim().min(1) }).parse(env).MCP_USER_ID;
+}

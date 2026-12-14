@@ -5,7 +5,7 @@
  * pglite in tests. Fully covered against pglite (db/ carries the 100%
  * per-file coverage threshold in vitest.config.ts).
  */
-import { and, asc, eq, lt } from 'drizzle-orm';
+import { and, asc, eq, isNull, lt } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import type { TaskRepo } from '../../app/task-service.js';
 import type { Task } from '../../domain/task.js';
@@ -37,12 +37,14 @@ function toTask(row: typeof tasks.$inferSelect): Task {
   };
 }
 
-export function createTaskRepo(db: Db): TaskRepo {
+export function createTaskRepo(db: Db, userId: string | null): TaskRepo {
+  const owned = userId === null ? isNull(tasks.userId) : eq(tasks.userId, userId);
   return {
     async insert(row) {
       const inserted = await db
         .insert(tasks)
         .values({
+          userId,
           title: row.title,
           status: row.status,
           createdAt: msToIso(row.createdAtMs),
@@ -53,28 +55,35 @@ export function createTaskRepo(db: Db): TaskRepo {
     },
 
     async getById(id) {
-      const [row] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
+      const [row] = await db
+        .select()
+        .from(tasks)
+        .where(and(owned, eq(tasks.id, id)))
+        .limit(1);
       return row === undefined ? undefined : toTask(row);
     },
 
-    async list(limit) {
+    async list(limit, offset = 0) {
       const rows = await db
         .select()
         .from(tasks)
+        .where(owned)
         .orderBy(asc(tasks.createdAt), asc(tasks.id))
-        .limit(limit);
+        .limit(limit)
+        .offset(offset);
       return rows.map(toTask);
     },
 
-    async setStatus(id, status, updatedAtMs) {
+    async setStatus(id, status, updatedAtMs, expected) {
       const [row] = await db
         .update(tasks)
         .set({ status, updatedAt: msToIso(updatedAtMs) })
-        .where(eq(tasks.id, id))
+        .where(and(owned, eq(tasks.id, id), eq(tasks.status, expected)))
         .returning();
       return row === undefined ? undefined : toTask(row);
     },
 
+    // The worker sweeps all owners. No transport exposes this operation.
     async cancelStalePending(cutoffMs, updatedAtMs) {
       const rows = await db
         .update(tasks)

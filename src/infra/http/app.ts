@@ -1,15 +1,6 @@
-/**
- * The Express app factory: HTTP shapes in, HTTP shapes out. The wire contract
- * (contract.ts) declares every shape that crosses the edge — strict request
- * schemas in, egress-parsed response schemas out, one error handler consuming
- * the error registry — so route handlers never build error responses inline
- * and nothing reaches the wire undeclared.
- *
- * Built as a factory over injected dependencies so supertest can exercise the
- * full HTTP surface against fakes; the wiring shell (src/api/index.ts) is the
- * only place the real service is plugged in.
- */
 import { randomUUID } from 'node:crypto';
+import type { IncomingHttpHeaders } from 'node:http';
+import { createExpressMiddleware } from '@trpc/server/adapters/express';
 import express, {
   type Express,
   type NextFunction,
@@ -19,18 +10,8 @@ import express, {
 } from 'express';
 import type { TaskService } from '../../app/task-service.js';
 import type { Logger } from '../../shared/logger.js';
-import {
-  CreateTaskBody,
-  HealthWire,
-  IdParam,
-  ListQuery,
-  NotFoundWire,
-  resolveWireError,
-  send,
-  TaskListWire,
-  TaskWire,
-  TransitionBody,
-} from './contract.js';
+import { HealthWire, NotFoundWire, resolveWireError, send } from './contract.js';
+import { router } from './router.js';
 
 // Per-request child logger bound by the requestContext middleware. OPTIONAL:
 // registering the context middleware first is a preference, not a load-bearing
@@ -54,19 +35,6 @@ declare module 'express-serve-static-core' {
  */
 export function logOf(req: { log?: Logger }, fallback: Logger): Logger {
   return req.log ?? fallback;
-}
-
-/**
- * Adapt an async handler to Express's void-returning signature: rejections are
- * routed to the error middleware, satisfying no-misused-promises without
- * relying on framework internals.
- */
-function asyncRoute(fn: (req: ExpressRequest, res: Response) => Promise<void>): RequestHandler {
-  return (req, res, next) => {
-    fn(req, res).catch((err: unknown) => {
-      next(err);
-    });
-  };
 }
 
 /**
@@ -99,8 +67,17 @@ function requestContext(logger: Logger): RequestHandler {
   };
 }
 
-export function buildApp(deps: { tasks: TaskService; logger: Logger }): Express {
-  const { tasks, logger } = deps;
+export interface AuthAdapter {
+  handle: RequestHandler;
+  getUser(headers: IncomingHttpHeaders): Promise<{ id: string; name: string } | null>;
+}
+
+export function buildApp(deps: {
+  tasksFor: (owner: string) => TaskService;
+  auth: AuthAdapter;
+  logger: Logger;
+}): Express {
+  const { tasksFor, auth, logger } = deps;
   const app = express();
   // Never advertise the framework: X-Powered-By is an attacker-facing
   // fingerprint with zero upside.
@@ -108,41 +85,26 @@ export function buildApp(deps: { tasks: TaskService; logger: Logger }): Express 
   // Context first, BEFORE the body parser: a malformed-JSON 400 is still
   // access-logged and still carries a request id.
   app.use(requestContext(logger));
+  // Better Auth reads the original request stream.
+  app.all('/api/auth/*path', auth.handle);
   app.use(express.json());
 
   app.get('/health', (_req, res) => {
     send(res, 200, HealthWire, { status: 'ok' });
   });
 
-  app.post(
-    '/tasks',
-    asyncRoute(async (req, res) => {
-      const body = CreateTaskBody.parse(req.body);
-      send(res, 201, TaskWire, await tasks.createTask(body.title));
-    }),
-  );
-
-  app.get(
-    '/tasks',
-    asyncRoute(async (req, res) => {
-      const { limit } = ListQuery.parse(req.query);
-      send(res, 200, TaskListWire, await tasks.listTasks(limit));
-    }),
-  );
-
-  app.get(
-    '/tasks/:id',
-    asyncRoute(async (req, res) => {
-      send(res, 200, TaskWire, await tasks.getTask(IdParam.parse(req.params['id'])));
-    }),
-  );
-
-  app.post(
-    '/tasks/:id/transition',
-    asyncRoute(async (req, res) => {
-      const id = IdParam.parse(req.params['id']);
-      const body = TransitionBody.parse(req.body);
-      send(res, 200, TaskWire, await tasks.transitionTask(id, body.to));
+  app.use(
+    '/trpc',
+    createExpressMiddleware({
+      router,
+      createContext: async ({ req, res }) => {
+        res.setHeader('Cache-Control', 'private, no-store');
+        return { user: await auth.getUser(req.headers), tasksFor };
+      },
+      onError({ req, error }) {
+        if (error.code === 'INTERNAL_SERVER_ERROR')
+          logOf(req, logger).error({ err: error }, 'unhandled request error');
+      },
     }),
   );
 
@@ -153,8 +115,7 @@ export function buildApp(deps: { tasks: TaskService; logger: Logger }): Express 
     send(res, 404, NotFoundWire, { error: 'not_found', path: req.path });
   });
 
-  // The ONE error handler: resolve through the error registry (contract.ts),
-  // where the whole error → wire mapping lives. Express recognizes an error
+  // Handle Express errors before tRPC runs, including malformed JSON. Express recognizes an error
   // handler by its 4-parameter signature, so `_next` must stay even though it
   // is unused.
   app.use((err: unknown, req: ExpressRequest, res: Response, _next: NextFunction): void => {

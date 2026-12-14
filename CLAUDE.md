@@ -5,14 +5,13 @@
 
 ## Project
 
-A TypeScript + Postgres service (HTTP API + background worker) built on this
-template's layered architecture. The example vertical slice is a "tasks"
+A full-stack TypeScript + Postgres template. Read `AGENTS.md` for the web rules. The example vertical slice is a "tasks"
 resource; replace it with your real domain.
 
 ## Architecture digest (binding; details in docs/adr/)
 
 - Layers: `domain/` (pure) ← `app/` (use-cases over ports) ← `infra/`
-  (db + http adapters) ← `api//worker/` (wiring shells). Dependencies point
+  (db + http adapters) ← `api/worker/mcp/` (wiring shells). Dependencies point
   left only — lint-enforced, probe-tested (ADR-0002).
 - `domain/` is pure: relative imports only, no I/O, no timers, no
   `process`; time and randomness are passed in as values.
@@ -21,7 +20,7 @@ resource; replace it with your real domain.
   in `src/shared/db/pg-pool-factory.ts`, SQL/ORM imports only in
   `src/**/db/**` (which carries a 100% per-file coverage threshold).
 - Validate at every edge with strict Zod schemas; map typed errors to HTTP
-  statuses in the ONE error handler.
+  statuses through the shared registry. Use tRPC for task requests.
 - Logging via pino (`shared/logger.ts`), never `console`.
 
 ## Development workflow

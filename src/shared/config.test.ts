@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from './config.js';
+import { loadConfig, loadApiConfig, loadMcpOwner } from './config.js';
 
 const VALID_ENV = { DATABASE_URL: 'postgres://user:pass@localhost:5432/app' };
 
@@ -59,4 +59,22 @@ describe('loadConfig', () => {
   it('rejects an unknown LOG_PRETTY value rather than treating it as false', () => {
     expect(() => loadConfig({ ...VALID_ENV, LOG_PRETTY: 'yes' })).toThrow(/Invalid configuration/);
   });
+});
+
+it('requires a strong auth secret only for the API and validates the public origin', () => {
+  expect(() => loadApiConfig(VALID_ENV)).toThrow();
+  expect(() => loadApiConfig({ ...VALID_ENV, BETTER_AUTH_SECRET: 'short' })).toThrow();
+  const secret = 'x'.repeat(32);
+  expect(
+    loadApiConfig({ ...VALID_ENV, BETTER_AUTH_SECRET: secret, APP_ORIGIN: 'http://localhost:5173' })
+      .auth,
+  ).toEqual({ secret, origin: 'http://localhost:5173' });
+  expect(() =>
+    loadApiConfig({ ...VALID_ENV, BETTER_AUTH_SECRET: secret, APP_ORIGIN: 'ftp://wrong' }),
+  ).toThrow();
+});
+
+it('requires an explicit owner for the local MCP tool', () => {
+  expect(() => loadMcpOwner({})).toThrow();
+  expect(loadMcpOwner({ MCP_USER_ID: 'alice' })).toBe('alice');
 });

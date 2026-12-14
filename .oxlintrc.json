@@ -23,5 +23,16 @@
     // Logging goes through pino (structured, shippable) — never console.
     "no-console": "error"
   },
-  "ignorePatterns": ["dist", "coverage", ".stryker-tmp", "reports", "src/infra/db/migrations"]
+  "ignorePatterns": [
+    "dist",
+    "coverage",
+    "test-results",
+    "playwright-report",
+    "web/src/routeTree.gen.ts",
+    "web/dist",
+    "web/.tanstack",
+    ".stryker-tmp",
+    "reports",
+    "src/infra/db/migrations"
+  ]
 }
