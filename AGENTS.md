@@ -24,8 +24,11 @@ Use one npm install and one lockfile. Keep the generated route tree and SQL migr
 - Put reusable React behavior in `hooks/`. Hooks can use logic, stores and
   hooks. Files in `components/` render props and may use logic and components.
   Compose them in `routes/`. Each router instance owns its Query client.
-- Do not use `useEffect` in web code, including custom hooks and tests.
-  Derive values during render. Handle user actions in event handlers.
+- Only `web/src/lib/useMountEffect.ts` may call `useEffect`, with `[]`.
+  Use `useMountEffect(setup)` only for external setup tied to a mount.
+  Return cleanup for resources. Setup must tolerate Strict Mode replay.
+  In a feature, call it from `hooks/`. Derive values during render.
+  Handle user actions in event handlers.
   Use route loaders and TanStack Query for server data. Use
   `useSyncExternalStore` for subscriptions to external stores.
 - Keep application requests in `web/src/api/`. Use tRPC with the server's

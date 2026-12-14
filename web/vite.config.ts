@@ -40,13 +40,14 @@ export default defineConfig(({ mode }) => {
       include: ['src/**/*.test.{ts,tsx}'],
       coverage: {
         provider: 'v8',
-        include: ['src/features/*/{logic,stores,hooks}/**/*.{ts,tsx}'],
+        include: ['src/features/*/{logic,stores,hooks}/**/*.{ts,tsx}', 'src/lib/useMountEffect.ts'],
         exclude: ['**/*.test.{ts,tsx}'],
         thresholds: {
           perFile: true,
           'src/features/*/logic/**': { lines: 90, functions: 90, statements: 90, branches: 90 },
           'src/features/*/stores/**': { lines: 90, functions: 90, statements: 90, branches: 90 },
           'src/features/*/hooks/**': { lines: 80, functions: 80, statements: 80, branches: 80 },
+          'src/lib/useMountEffect.ts': { lines: 80, functions: 80, statements: 80, branches: 80 },
         },
       },
     },

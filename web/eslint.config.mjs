@@ -2,6 +2,7 @@ import path from 'node:path';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
 import { importX } from 'eslint-plugin-import-x';
 import tseslint from 'typescript-eslint';
+import { banEffects, mountOnly } from './eslint/effects.mjs';
 
 const root = path.join(import.meta.dirname, 'src');
 const layers = {
@@ -59,6 +60,9 @@ const architecture = {
       }
     }
     function checkLayer(node, target, types) {
+      if (inFeature && layer !== 'hooks' && /^lib\/useMountEffect(\.[jt]s)?$/.test(target)) {
+        report(node, 'Use useMountEffect in feature hooks.');
+      }
       if (
         inFeature &&
         ['stores', 'logic'].includes(layer) &&
@@ -204,26 +208,11 @@ export default [
   {
     files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
     languageOptions: { parser: tseslint.parser },
-    rules: {
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: [
-            'ImportSpecifier[imported.name="useEffect"]',
-            'ImportSpecifier[imported.value="useEffect"]',
-            'ExportSpecifier[local.name="useEffect"]',
-            'ExportSpecifier[local.value="useEffect"]',
-            'CallExpression[callee.name="useEffect"]',
-            'MemberExpression[property.name="useEffect"]',
-            'MemberExpression[property.value="useEffect"]',
-            'ObjectPattern > Property[key.name="useEffect"]',
-            'ObjectPattern > Property[key.value="useEffect"]',
-          ].join(', '),
-          message:
-            'useEffect is banned. Derive values during render, use event handlers or load data with TanStack Query.',
-        },
-      ],
-    },
+    rules: { 'no-restricted-syntax': banEffects },
+  },
+  {
+    files: ['src/lib/useMountEffect.ts'],
+    rules: { 'no-restricted-syntax': mountOnly },
   },
   {
     files: ['**/*.{ts,tsx}'],

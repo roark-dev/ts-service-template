@@ -43,13 +43,28 @@ For an existing database, run `npm run env:init`, set `DATABASE_URL` and run
 - Better Auth handles email and password sessions. The server gets the task owner
   from the session. Each user can read and change only their own tasks.
 
-### React without `useEffect`
+### React effects
 
-ESLint bans `useEffect` in the web app, including custom hooks and tests.
+ESLint bans direct `useEffect` calls outside [one shared hook](web/src/lib/useMountEffect.ts).
 Compute derived values during render. Handle clicks and form submissions in
 event handlers. Load server data with route loaders and TanStack Query.
 Use `useSyncExternalStore` to subscribe to an external store. For an example
 of a router callback, see how `web/src/routes/__root.tsx` logs errors in `onCatch`.
+
+Use `useMountEffect(setup)` when an external resource should live as long as
+the component. For example, a feature hook can attach a third-party widget.
+
+```ts
+useMountEffect(() => {
+  const widget = attachWidget();
+  return () => widget.destroy();
+});
+```
+
+The hook takes no dependency list. It keeps the initial callback across
+rerenders. Use a new component `key` if a change requires a fresh instance.
+React Strict Mode can run setup, cleanup and setup again in development.
+Make sure cleanup releases everything setup creates.
 
 ### Upgrade from the HTTP template
 

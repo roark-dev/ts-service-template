@@ -10,6 +10,12 @@ async function rules(path: string, source: string) {
 describe('web conventions', () => {
   it.each([
     ['features/tasks/logic/a.ts', "import {useState} from 'react'"],
+    ['features/tasks/logic/a.ts', "import {useMountEffect} from '../../../lib/useMountEffect'"],
+    ['features/tasks/stores/a.ts', "import {useMountEffect} from '../../../lib/useMountEffect.ts'"],
+    [
+      'features/tasks/components/a.tsx',
+      "import {useMountEffect} from '../../../lib/useMountEffect'",
+    ],
     ['features/tasks/logic/a.ts', "import {x} from '../hooks/x'"],
     ['features/tasks/components/a.ts', "import {x} from '../stores/x'"],
     ['features/tasks/stores/a.ts', "import {x} from '../../../api/client'"],
@@ -41,8 +47,28 @@ describe('web conventions', () => {
     ['lib/a.ts', "export { useEffect as useMount } from 'react'"],
     ['lib/a.ts', 'useEffect(() => {})'],
     ['lib/a.jsx', "const { useEffect: sync } = await import('react')"],
+    ['lib/useMountEffect.test.ts', 'useEffect(setup, [])'],
+    ['features/tasks/hooks/useMountEffect.ts', 'useEffect(setup, [])'],
+    ['lib/useMountEffect.ts', 'useEffect(setup)'],
+    ['lib/useMountEffect.ts', 'useEffect(setup, [value])'],
+    ['lib/useMountEffect.ts', 'useEffect(setup, deps)'],
+    ['lib/useMountEffect.ts', "export { useEffect as useMountEffect } from 'react'"],
+    ['lib/useMountEffect.ts', "import { useEffect as sync } from 'react'"],
+    ['lib/useMountEffect.ts', 'React.useEffect(setup, [value])'],
   ])('bans useEffect in %s: %s', async (path, source) => {
     expect(await rules(path, source)).toContain('no-restricted-syntax');
+  });
+  it('allows the mount-only wrapper and its use in feature hooks', async () => {
+    const wrapper =
+      "import { useEffect } from 'react';" +
+      'export function useMountEffect(setup) { useEffect(setup, []) }';
+    expect(await rules('lib/useMountEffect.ts', wrapper)).toEqual([]);
+    expect(
+      await rules(
+        'features/tasks/hooks/a.ts',
+        "import {useMountEffect} from '../../../lib/useMountEffect'",
+      ),
+    ).toEqual([]);
   });
   it('allows other hooks and text that mentions useEffect', async () => {
     expect(
