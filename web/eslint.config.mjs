@@ -202,8 +202,31 @@ const reasons = {
 export default [
   { ignores: ['dist/**', 'coverage/**', 'src/routeTree.gen.ts', '.tanstack/**'] },
   {
-    files: ['**/*.{ts,tsx}'],
+    files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
     languageOptions: { parser: tseslint.parser },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: [
+            'ImportSpecifier[imported.name="useEffect"]',
+            'ImportSpecifier[imported.value="useEffect"]',
+            'ExportSpecifier[local.name="useEffect"]',
+            'ExportSpecifier[local.value="useEffect"]',
+            'CallExpression[callee.name="useEffect"]',
+            'MemberExpression[property.name="useEffect"]',
+            'MemberExpression[property.value="useEffect"]',
+            'ObjectPattern > Property[key.name="useEffect"]',
+            'ObjectPattern > Property[key.value="useEffect"]',
+          ].join(', '),
+          message:
+            'useEffect is banned. Derive values during render, use event handlers or load data with TanStack Query.',
+        },
+      ],
+    },
+  },
+  {
+    files: ['**/*.{ts,tsx}'],
     plugins: { 'import-x': importX, web: { rules: { architecture, tokens, reasons } } },
     settings: {
       'import-x/extensions': ['.ts', '.tsx', '.js'],

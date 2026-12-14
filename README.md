@@ -43,6 +43,14 @@ For an existing database, run `npm run env:init`, set `DATABASE_URL` and run
 - Better Auth handles email and password sessions. The server gets the task owner
   from the session. Each user can read and change only their own tasks.
 
+### React without `useEffect`
+
+ESLint bans `useEffect` in the web app, including custom hooks and tests.
+Compute derived values during render. Handle clicks and form submissions in
+event handlers. Load server data with route loaders and TanStack Query.
+Use `useSyncExternalStore` to subscribe to an external store. For an example
+of a router callback, see how `web/src/routes/__root.tsx` logs errors in `onCatch`.
+
 ### Upgrade from the HTTP template
 
 This release removes the REST task routes. Run `npm run db:migrate` before the new

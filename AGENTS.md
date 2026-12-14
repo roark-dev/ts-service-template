@@ -24,6 +24,10 @@ Use one npm install and one lockfile. Keep the generated route tree and SQL migr
 - Put reusable React behavior in `hooks/`. Hooks can use logic, stores and
   hooks. Files in `components/` render props and may use logic and components.
   Compose them in `routes/`. Each router instance owns its Query client.
+- Do not use `useEffect` in web code, including custom hooks and tests.
+  Derive values during render. Handle user actions in event handlers.
+  Use route loaders and TanStack Query for server data. Use
+  `useSyncExternalStore` for subscriptions to external stores.
 - Keep application requests in `web/src/api/`. Use tRPC with the server's
   `AppRouter` type. Use the Better Auth client for its protocol. Pass abort
   signals to queries. Parse external data with Zod. Use shared schemas and

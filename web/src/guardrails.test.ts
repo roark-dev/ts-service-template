@@ -33,6 +33,23 @@ describe('web conventions', () => {
     expect(await rules(path, source)).toContain('web/architecture');
   });
   it.each([
+    ['routes/a.tsx', "import { useEffect } from 'react'"],
+    ['features/tasks/hooks/a.ts', "import { useEffect as sync } from 'react'"],
+    ['routes/a.test.tsx', "import React from 'react'; React.useEffect(() => {})"],
+    ['routes/a.tsx', "import * as R from 'react'; R['useEffect'](() => {})"],
+    ['routes/a.tsx', "import React from 'react'; const { useEffect: sync } = React"],
+    ['lib/a.ts', "export { useEffect as useMount } from 'react'"],
+    ['lib/a.ts', 'useEffect(() => {})'],
+    ['lib/a.jsx', "const { useEffect: sync } = await import('react')"],
+  ])('bans useEffect in %s: %s', async (path, source) => {
+    expect(await rules(path, source)).toContain('no-restricted-syntax');
+  });
+  it('allows other hooks and text that mentions useEffect', async () => {
+    expect(
+      await rules('routes/a.tsx', "import React from 'react'; React.useState('useEffect')"),
+    ).toEqual([]);
+  });
+  it.each([
     '<div style={{color:"red"}}/>',
     '<div className="p-[1px]"/>',
     'cn("md:w-[42rem]")',

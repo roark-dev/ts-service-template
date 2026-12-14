@@ -7,14 +7,13 @@ import {
   type ErrorComponentProps,
 } from '@tanstack/react-router';
 import { Moon, Sun } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { errorMessage, type Api } from '../api/client';
 import { Button } from '../components/ui/button';
 import { logger } from '../lib/logger';
 import '../styles.css';
 
 function RouteError({ error }: ErrorComponentProps) {
-  useEffect(() => logger.error(error), [error]);
   return (
     <main className="mx-auto max-w-lg space-y-6 p-12">
       <h1 className="text-2xl font-semibold">{errorMessage(error)}</h1>
@@ -33,6 +32,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient; api:
     ],
   }),
   headers: () => ({ 'Cache-Control': 'private, no-store' }),
+  onCatch: (error) => logger.error(error),
   errorComponent: RouteError,
   notFoundComponent: () => (
     <main className="p-12">
