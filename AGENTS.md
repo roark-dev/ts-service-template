@@ -21,6 +21,11 @@ Use one npm install and one lockfile. Keep the generated route tree and SQL migr
   transition curve are strong, `hover:` fires only on fine pointers, reduced motion
   keeps fades but snaps movement, and `animate-spin` runs at 700ms.
   Buttons press with `active:scale-97`. `web/src/styles.test.ts` pins each default.
+- Size controls with the control tokens: `h-control`, `h-control-sm`, `size-control`
+  and `px-control-x`. Lint bans `h-7` and up or `size-7` and up in `components/ui`,
+  and any `h-N` or `size-N` in the `className` of a shared component. Add a size
+  variant to the component instead. Shadows use `shadow-raised`, `shadow-overlay`
+  or `shadow-modal`; lint bans every other `shadow-*`.
 - Put a feature in `web/src/features/<name>`. Add layers as needed.
   Its `index.ts` only re-exports its public interface. Import other features
   through that file. Keep the dependency graph acyclic.

@@ -5,10 +5,12 @@ import tseslint from 'typescript-eslint';
 import { banEffects, mountOnly } from './eslint/effects.mjs';
 import { elevation } from './eslint/elevation.mjs';
 import { motion } from './eslint/motion.mjs';
+import { sizes } from './eslint/sizes.mjs';
+import { tokens } from './eslint/tokens.mjs';
 
 const root = path.join(import.meta.dirname, 'src');
 // Class-string rules, shared by src/ and the playground.
-const classRules = { ...motion, ...elevation };
+const classRules = { tokens, ...motion, ...elevation };
 const errors = (names) => Object.fromEntries(names.map((name) => [`web/${name}`, 'error']));
 const layers = {
   logic: ['logic'],
@@ -171,29 +173,6 @@ const architecture = {
     };
   },
 };
-const tokens = {
-  create(context) {
-    function check(node, value) {
-      if (
-        typeof value === 'string' &&
-        /(?:^|[\s:!])(?:[\w./-]+-(?:\[(?![\w-]+=)|\(--)|\[[\w-]+:)/.test(value)
-      ) {
-        context.report({ node, message: 'Use theme tokens instead of arbitrary Tailwind values.' });
-      }
-    }
-    return {
-      Literal(node) {
-        check(node, node.value);
-      },
-      TemplateElement(node) {
-        check(node, node.value.raw);
-      },
-      'JSXAttribute[name.name="style"]'(node) {
-        context.report({ node, message: 'Use Tailwind tokens instead of inline styles.' });
-      },
-    };
-  },
-};
 const reasons = {
   create(context) {
     return {
@@ -223,7 +202,7 @@ export default [
     files: ['**/*.{ts,tsx}'],
     plugins: {
       'import-x': importX,
-      web: { rules: { architecture, tokens, reasons, ...classRules } },
+      web: { rules: { architecture, reasons, ...classRules, ...sizes } },
     },
     settings: {
       'import-x/extensions': ['.ts', '.tsx', '.js'],
@@ -243,13 +222,18 @@ export default [
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
-    rules: errors(['architecture', 'tokens', ...Object.keys(classRules)]),
+    rules: errors(['architecture', 'ui-sizes', ...Object.keys(classRules)]),
+  },
+  {
+    files: ['src/components/ui/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: errors(['control-heights']),
   },
   {
     // The local design playground renders the real tokens and components, so it
     // follows the same class rules. It sits outside src/ and never ships.
     files: ['playground/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
-    rules: errors(['tokens', ...Object.keys(classRules)]),
+    rules: errors(['ui-sizes', ...Object.keys(classRules)]),
   },
 ];

@@ -34,11 +34,7 @@ import { Foundations, Row, Section } from './DesignFoundations';
 
 const buttonVariants = ['default', 'secondary', 'outline', 'ghost', 'destructive', 'link'] as const;
 // Every class is spelled out so Tailwind's scanner generates it.
-const tones = [
-  ['Success', 'bg-success'],
-  ['Warning', 'bg-warning'],
-  ['Info', 'bg-info'],
-] as const;
+const tones = ['bg-success', 'bg-warning', 'bg-info'] as const;
 const people = ['AL', 'GH', 'KJ', 'MR'];
 
 function Gallery({ theme }: { theme: 'light' | 'dark' }) {
@@ -119,10 +115,10 @@ function Gallery({ theme }: { theme: 'light' | 'dark' }) {
           <Badge variant="secondary">Secondary</Badge>
           <Badge variant="outline">Outline</Badge>
           <Badge variant="destructive">Destructive</Badge>
-          {tones.map(([name, dot]) => (
-            <Badge key={name} variant="outline" className="font-normal">
+          {tones.map((dot) => (
+            <Badge key={dot} variant="outline" className="font-normal capitalize">
               <span aria-hidden="true" className={cn('size-2 rounded-full', dot)} />
-              {name}
+              {dot.replace('bg-', '')}
             </Badge>
           ))}
         </Row>

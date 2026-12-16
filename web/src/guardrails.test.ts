@@ -11,10 +11,12 @@ const keyframes = 'web/no-keyframes';
 const property = 'web/transition-properties';
 const styles = 'web/no-style-writes';
 const elevation = 'web/elevation';
-async function rules(path: string, source: string) {
-  const [file] = await eslint.lintText(source, { filePath: 'src/' + path });
+async function lint(filePath: string, source: string) {
+  const [file] = await eslint.lintText(source, { filePath });
   return file?.messages.map((message) => message.ruleId);
 }
+const rules = (path: string, source: string) => lint('src/' + path, source);
+const ui = (file: string) => `import { Thing as Widget } from '${file}';\n`;
 describe('web conventions', () => {
   it.each([
     ['features/tasks/logic/a.ts', "import {useState} from 'react'"],
@@ -90,6 +92,71 @@ describe('web conventions', () => {
     'cva("bg-(--custom)")',
   ])('blocks %s', async (source) => {
     expect(await rules('routes/a.tsx', source)).toContain('web/tokens');
+  });
+  it.each([
+    'cva("h-11 px-5")',
+    'const sizes = { icon: "size-10" }',
+    '<div className="md:h-10"/>',
+    'cn("data-[state=open]:size-9")',
+    'cn(`h-7.5 ${x}`)',
+    'cn("!h-12")',
+    'cn("h-7")',
+  ])('keeps control heights on tokens in components/ui: %s', async (source) => {
+    expect(await rules('components/ui/new-control.tsx', source)).toContain('web/control-heights');
+  });
+  it.each([
+    'cva("h-control px-control-x size-control-sm")',
+    'cn("size-4 h-5 size-6.5 min-w-5")',
+    'cn("h-auto h-full h-px size-full")',
+    'cn("min-h-24 max-h-96 min-h-12")',
+  ])('allows tokens, icons and min/max heights in components/ui: %s', async (source) => {
+    expect(await rules('components/ui/new-control.tsx', source)).toEqual([]);
+  });
+  it('checks fixed control heights only in components/ui and not in its tests', async () => {
+    expect(await rules('routes/a.tsx', 'cn("h-12")')).toEqual([]);
+    expect(await rules('components/ui/a.test.tsx', 'cn("h-12")')).toEqual([]);
+  });
+  it.each([
+    ['src/routes/a.tsx', ui('../components/ui/button') + '<Widget className="mt-2 h-12 w-full"/>'],
+    ['src/routes/a.tsx', ui('#/components/ui/future') + '<Widget className="size-5"/>'],
+    ['src/routes/a.tsx', ui('../components/ui/input') + '<Widget className={"h-8 pl-9"}/>'],
+    ['src/routes/a.tsx', ui('../components/ui/input') + '<Widget className={cn("md:h-2.5", x)}/>'],
+    ['src/routes/a.tsx', ui('../components/ui/input') + '<Widget className={`h-8 ${x}`}/>'],
+    ['src/routes/a.tsx', ui('../components/ui/input') + '<Widget className={x ? "h-8" : ""}/>'],
+    [
+      'src/routes/a.tsx',
+      'import * as Ui from \'../components/ui/dialog\';\n<Ui.Dialog className="size-96"/>',
+    ],
+    [
+      'src/components/ui/composite.tsx',
+      'import { Button } from \'./button\';\n<Button className="h-9"/>',
+    ],
+    [
+      'playground/components/a.tsx',
+      ui('../../src/components/ui/avatar') + '<Widget className="size-5"/>',
+    ],
+  ])('blocks height overrides on shared components in %s: %s', async (path, source) => {
+    expect(await lint(path, source)).toContain('web/ui-sizes');
+  });
+  it.each([
+    ['src/routes/a.tsx', ui('../components/ui/input') + '<Widget className="h-auto px-0"/>'],
+    ['src/routes/a.tsx', ui('../components/ui/textarea') + '<Widget className="min-h-48 w-full"/>'],
+    ['src/routes/a.tsx', ui('../components/ui/button') + '<Widget size="sm" className="mt-2"/>'],
+    ['src/routes/a.tsx', ui('../components/ui/button') + '<Widget>{"h-12"}</Widget>'],
+    ['src/routes/a.tsx', ui('../components/ui-kit/button') + '<Widget className="h-12"/>'],
+    ['src/routes/a.tsx', 'import { Icon } from \'lucide-react\';\n<Icon className="size-4"/>'],
+    ['src/routes/a.tsx', '<div className="h-12 size-8"/>'],
+    [
+      'src/components/ui/a.tsx',
+      'import { Check } from \'lucide-react\';\n<Check className="size-4"/>',
+    ],
+    [
+      'src/components/ui/a.tsx',
+      'import { Avatar as Primitive } from \'radix-ui\';\n<Primitive.Root className="size-4"/>',
+    ],
+    ['src/routes/a.test.tsx', ui('../components/ui/input') + '<Widget className="h-8"/>'],
+  ])('allows %s: %s', async (path, source) => {
+    expect(await lint(path, source)).not.toContain('web/ui-sizes');
   });
   it('requires a reason for disables', async () => {
     expect(await rules('routes/a.ts', '// oxlint-disable no-console')).toContain('web/reasons');
