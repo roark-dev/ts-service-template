@@ -25,6 +25,8 @@
   --elevation-raised: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
   --elevation-overlay: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
   --elevation-modal: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  /* Scrim: dims the page behind dialogs. Black, so it darkens in every theme. */
+  --scrim: rgb(0 0 0 / 0.4);
   --background: #fcfcf9;
   --foreground: #192a27;
   --primary: #126252;
@@ -54,6 +56,7 @@
   --elevation-raised: 0 1px 2px 0 rgb(0 0 0 / 0.4);
   --elevation-overlay: 0 4px 12px -2px rgb(0 0 0 / 0.5), 0 2px 4px -2px rgb(0 0 0 / 0.4);
   --elevation-modal: 0 16px 32px -8px rgb(0 0 0 / 0.6), 0 4px 8px -4px rgb(0 0 0 / 0.4);
+  --scrim: rgb(0 0 0 / 0.6);
   --background: #11211f;
   --foreground: #edf4f1;
   --primary: #91e4c9;
@@ -100,6 +103,7 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
+  --color-scrim: var(--scrim);
   --color-ink: #113831;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
