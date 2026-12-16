@@ -95,3 +95,27 @@ describe('scrim', () => {
     expect(dialog).not.toContain('bg-foreground/');
   });
 });
+
+describe('focus ring', () => {
+  const light = /:root,\s*\.light \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  const utility = /@utility focus-ring \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+
+  it('sizes the ring from tokens', () => {
+    expect(light).toMatch(/--focus-ring-width: [^;]+;/);
+    expect(light).toMatch(/--focus-ring-offset: [^;]+;/);
+  });
+
+  it('draws one outline from the tokens, which forced-colors modes keep', () => {
+    expect(utility).toContain('outline: none;');
+    expect(utility).toMatch(
+      /&:focus-visible \{\s*outline: var\(--focus-ring-width\) solid var\(--ring\);\s*outline-offset: var\(--focus-ring-offset\);/,
+    );
+  });
+
+  it.each(['button', 'input', 'textarea', 'checkbox', 'tabs', 'dialog'])(
+    'is how %s shows focus',
+    (name) => {
+      expect(read(`components/ui/${name}.tsx`)).toContain('focus-ring');
+    },
+  );
+});
