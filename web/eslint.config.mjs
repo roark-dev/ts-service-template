@@ -4,13 +4,14 @@ import { importX } from 'eslint-plugin-import-x';
 import tseslint from 'typescript-eslint';
 import { banEffects, mountOnly } from './eslint/effects.mjs';
 import { elevation } from './eslint/elevation.mjs';
+import { focus } from './eslint/focus.mjs';
 import { motion } from './eslint/motion.mjs';
 import { sizes } from './eslint/sizes.mjs';
 import { tokens } from './eslint/tokens.mjs';
 
 const root = path.join(import.meta.dirname, 'src');
 // Class-string rules, shared by src/ and the playground.
-const classRules = { tokens, ...motion, ...elevation };
+const classRules = { tokens, ...motion, ...elevation, ...focus };
 const errors = (names) => Object.fromEntries(names.map((name) => [`web/${name}`, 'error']));
 const layers = {
   logic: ['logic'],

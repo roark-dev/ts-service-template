@@ -24,7 +24,7 @@ export function DialogContent({
         {children}
         <Primitive.Close
           aria-label="Close"
-          className="absolute top-4 right-4 rounded-md p-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="absolute top-4 right-4 rounded-md p-1 text-muted-foreground focus-ring hover:bg-muted hover:text-foreground"
         >
           <X aria-hidden="true" className="size-4" />
         </Primitive.Close>

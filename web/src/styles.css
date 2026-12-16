@@ -21,6 +21,8 @@
   --control-h: 3rem;
   --control-h-sm: 2rem;
   --control-px: 1rem;
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
   /* Elevation: shadows by purpose, so each level restyles in one place. */
   --elevation-raised: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
   --elevation-overlay: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
@@ -136,6 +138,16 @@
     transition-property:
       opacity, color, background-color, border-color, outline-color, text-decoration-color, fill,
       stroke;
+  }
+}
+/* Focus: one ring for every control, sized by tokens and coloured by --ring.
+   An outline rather than a box-shadow, so it keeps elevation shadows and
+   survives forced-colors (high contrast) modes, which drop box-shadows. */
+@utility focus-ring {
+  outline: none;
+  &:focus-visible {
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: var(--focus-ring-offset);
   }
 }
 @layer base {

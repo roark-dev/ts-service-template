@@ -26,6 +26,8 @@ Use one npm install and one lockfile. Keep the generated route tree and SQL migr
   and any `h-N` or `size-N` in the `className` of a shared component. Add a size
   variant to the component instead. Shadows use `shadow-raised`, `shadow-overlay`
   or `shadow-modal`; lint bans every other `shadow-*`.
+- Show focus with `focus-ring`. Its width, offset and colour are tokens in
+  `styles.css`. Lint bans hand-written `ring-*` and `outline-*` except `outline-none`.
 - Put a feature in `web/src/features/<name>`. Add layers as needed.
   Its `index.ts` only re-exports its public interface. Import other features
   through that file. Keep the dependency graph acyclic.
