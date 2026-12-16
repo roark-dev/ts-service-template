@@ -17,6 +17,10 @@ Use one npm install and one lockfile. Keep the generated route tree and SQL migr
   300ms, scales below `scale-95`, keyframe `animate-*` except `animate-spin`,
   and transitions other than transform, opacity and colors. Never write
   styles or CSS variables from JavaScript. Keep `@keyframes` out of `styles.css`.
+- Motion comes from the theme in `web/src/styles.css`. `ease-out` and the default
+  transition curve are strong, `hover:` fires only on fine pointers, reduced motion
+  keeps fades but snaps movement, and `animate-spin` runs at 700ms.
+  Buttons press with `active:scale-97`. `web/src/styles.test.ts` pins each default.
 - Put a feature in `web/src/features/<name>`. Add layers as needed.
   Its `index.ts` only re-exports its public interface. Import other features
   through that file. Keep the dependency graph acyclic.
