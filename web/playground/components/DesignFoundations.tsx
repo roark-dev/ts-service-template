@@ -26,6 +26,11 @@ const controls = [
   ['control', 'h-control', 'Buttons and inputs'],
   ['control-sm', 'h-control-sm', 'Small buttons, inputs, tabs and avatars'],
 ] as const;
+const elevations = [
+  ['shadow-raised', 'Inputs and active tabs'],
+  ['shadow-overlay', 'Tooltips and menus'],
+  ['shadow-modal', 'Dialogs'],
+] as const;
 const type = [
   ['text-3xl font-semibold', 'Heading 1'],
   ['text-2xl font-semibold', 'Heading 2'],
@@ -88,6 +93,24 @@ export function Foundations() {
             <p className="text-xs text-muted-foreground">{use}</p>
           </div>
         ))}
+      </Section>
+
+      <Section title="Elevation">
+        <Row>
+          {elevations.map(([shadow, use]) => (
+            <div key={shadow} className="space-y-2">
+              <div
+                className={cn(
+                  'flex h-16 w-40 items-center justify-center rounded-lg border border-border bg-card text-xs',
+                  shadow,
+                )}
+              >
+                {shadow.replace('shadow-', '')}
+              </div>
+              <p className="text-xs text-muted-foreground">{use}</p>
+            </div>
+          ))}
+        </Row>
       </Section>
 
       <Section title="Typography">

@@ -10,6 +10,7 @@ const scale = 'web/min-scale';
 const keyframes = 'web/no-keyframes';
 const property = 'web/transition-properties';
 const styles = 'web/no-style-writes';
+const elevation = 'web/elevation';
 async function rules(path: string, source: string) {
   const [file] = await eslint.lintText(source, { filePath: 'src/' + path });
   return file?.messages.map((message) => message.ruleId);
@@ -145,6 +146,31 @@ describe('web conventions', () => {
     'const color = el.style.color',
   ])('allows %s', async (source) => {
     expect(await rules('routes/a.tsx', source)).toEqual([]);
+  });
+  it.each([
+    '<p className="shadow"/>',
+    '<p className="shadow-md"/>',
+    'cn("hover:shadow-lg")',
+    'cva("data-[state=active]:shadow-sm")',
+    'cn("shadow-xs!")',
+    'cn("shadow-black/10")',
+    'cn("drop-shadow-md")',
+    'cn("inset-shadow-sm")',
+    'const base = "p-4 shadow-2xl"',
+  ])('flags raw shadows in %s', async (source) => {
+    expect(await rules('routes/a.tsx', source)).toEqual([elevation]);
+  });
+  it.each([
+    'cn("shadow-raised shadow-overlay shadow-modal shadow-none")',
+    '<p className="hover:shadow-overlay data-[state=active]:shadow-raised"/>',
+    '<p title="shadow">A shadow falls</p>',
+    "const label = level.replace('shadow-', '')",
+  ])('allows %s', async (source) => {
+    expect(await rules('routes/a.tsx', source)).toEqual([]);
+  });
+  it('flags raw shadows in the playground too', async () => {
+    const [file] = await eslint.lintText('cn("shadow-md")', { filePath: 'playground/a.tsx' });
+    expect(file?.messages.map((message) => message.ruleId)).toEqual([elevation]);
   });
   it('keeps keyframe animations out of the theme', () => {
     const css = readFileSync(new URL('styles.css', import.meta.url), 'utf8');

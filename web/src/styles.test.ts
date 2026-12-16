@@ -58,3 +58,19 @@ describe('motion defaults', () => {
     expect(button).toContain('transition-transform');
   });
 });
+
+describe('elevation tokens', () => {
+  const block = (selector: RegExp) => selector.exec(css)?.[1] ?? '';
+  const light = block(/:root,\s*\.light \{([^}]*)\}/);
+  const dark = block(/\.dark \{([^}]*)\}/);
+  const theme = block(/@theme inline \{([^}]*)\}/);
+
+  it.each(['raised', 'overlay', 'modal'])(
+    'defines %s in both themes and as a shadow utility',
+    (level) => {
+      expect(light).toMatch(new RegExp(`--elevation-${level}: [^;]+;`));
+      expect(dark).toMatch(new RegExp(`--elevation-${level}: [^;]+;`));
+      expect(theme).toContain(`--shadow-${level}: var(--elevation-${level});`);
+    },
+  );
+});

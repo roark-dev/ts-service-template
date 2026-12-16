@@ -21,6 +21,10 @@
   --control-h: 3rem;
   --control-h-sm: 2rem;
   --control-px: 1rem;
+  /* Elevation: shadows by purpose, so each level restyles in one place. */
+  --elevation-raised: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --elevation-overlay: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --elevation-modal: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   --background: #fcfcf9;
   --foreground: #192a27;
   --primary: #126252;
@@ -46,6 +50,10 @@
 }
 .dark {
   color-scheme: dark;
+  /* Shadows read weakly on dark surfaces, so dark mode uses deeper ones. */
+  --elevation-raised: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --elevation-overlay: 0 4px 12px -2px rgb(0 0 0 / 0.5), 0 2px 4px -2px rgb(0 0 0 / 0.4);
+  --elevation-modal: 0 16px 32px -8px rgb(0 0 0 / 0.6), 0 4px 8px -4px rgb(0 0 0 / 0.4);
   --background: #11211f;
   --foreground: #edf4f1;
   --primary: #91e4c9;
@@ -102,6 +110,10 @@
   --spacing-control-sm: var(--control-h-sm);
   --spacing-control-x: var(--control-px);
   --spacing-control-x-sm: calc(var(--control-px) * 0.75);
+  /* Elevation: shadow-raised, shadow-overlay, shadow-modal. */
+  --shadow-raised: var(--elevation-raised);
+  --shadow-overlay: var(--elevation-overlay);
+  --shadow-modal: var(--elevation-modal);
 }
 /* Motion: strong curves start fast and settle, so UI responds instantly. */
 @theme {
