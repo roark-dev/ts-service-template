@@ -242,4 +242,14 @@ export default [
       ...Object.fromEntries(Object.keys(motion).map((name) => [`web/${name}`, 'error'])),
     },
   },
+  {
+    // The local design playground renders the real tokens and components, so it
+    // follows the same class rules. It sits outside src/ and never ships.
+    files: ['playground/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'web/tokens': 'error',
+      ...Object.fromEntries(Object.keys(motion).map((name) => [`web/${name}`, 'error'])),
+    },
+  },
 ];

@@ -112,7 +112,7 @@ export function AuthForm({ form, register, toggleMode, visible, togglePassword, 
                 {errors.root.message}
               </p>
             )}
-            <Button className="mt-2 h-12 w-full" disabled={isSubmitting}>
+            <Button className="mt-2 w-full" disabled={isSubmitting}>
               <SubmitLabel busy={isSubmitting} register={register} />
               <ArrowRight size={17} />
             </Button>

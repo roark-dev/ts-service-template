@@ -30,6 +30,7 @@
     "build:api": "tsc -p tsconfig.build.json",
     "build:web": "cd web && vite build",
     "web": "cd web && vite",
+    "playground": "vite --config web/playground/vite.config.ts",
     "dev": "npm-run-all --parallel api web",
     "preview:web": "cd web && vite preview",
     "mcp": "tsx --env-file-if-exists=.env src/mcp/index.ts",

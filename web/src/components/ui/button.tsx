@@ -9,11 +9,19 @@ const variants = cva(
     variants: {
       variant: {
         default: 'bg-primary text-primary-foreground hover:bg-primary/90',
+        secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
+        destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
         ghost: 'text-muted-foreground hover:bg-muted hover:text-foreground',
         outline: 'border border-border bg-background hover:bg-muted',
         link: 'text-primary underline-offset-4 hover:underline',
       },
-      size: { default: 'h-11 px-5', icon: 'size-10', inline: 'h-auto' },
+      size: {
+        default: 'h-control px-control-x',
+        sm: 'h-control-sm rounded-md px-control-x-sm text-xs',
+        icon: 'size-control',
+        'icon-sm': 'size-control-sm rounded-md',
+        inline: 'h-auto',
+      },
     },
     defaultVariants: { variant: 'default', size: 'default' },
   },

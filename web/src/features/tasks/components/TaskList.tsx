@@ -53,7 +53,7 @@ export function TaskList({
           aria-invalid={!!validation}
           {...form.register('title')}
         />
-        <Button className="h-12" disabled={busy}>
+        <Button disabled={busy}>
           <Plus size={16} />
           Add task
         </Button>
