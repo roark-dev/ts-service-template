@@ -18,6 +18,11 @@ describe('motion defaults', () => {
     expect(css).toContain("@source not './**/*.test.{ts,tsx}';");
   });
 
+  it('keeps the bare transition utility out of the shipped CSS', () => {
+    // `api.transition` in app code would otherwise emit a `.transition` rule that web/transition-properties bans.
+    expect(css).toContain("@source not inline('transition');");
+  });
+
   it('uses strong ease-out and ease-in-out curves', () => {
     expect(css).toContain('--ease-out: cubic-bezier(0.23, 1, 0.32, 1);');
     expect(css).toContain('--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);');
