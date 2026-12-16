@@ -1,6 +1,9 @@
 @import 'tailwindcss' source('./');
 /* Test files name classes as data; scanning them would ship those utilities. */
 @source not './**/*.test.{ts,tsx}';
+/* `api.transition` reads as a class name; the bare `transition` utility is lint-banned anyway. */
+@source not inline('transition');
+
 @custom-variant dark (&:where(.dark, .dark *));
 /* Touch screens fire :hover on tap and leave it stuck; hover only real pointers. */
 @custom-variant hover {
