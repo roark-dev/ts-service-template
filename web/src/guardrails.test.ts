@@ -1,8 +1,15 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
 const eslint = new ESLint();
+const easing = 'web/no-ease-in';
+const timing = 'web/max-duration';
+const scale = 'web/min-scale';
+const keyframes = 'web/no-keyframes';
+const property = 'web/transition-properties';
+const styles = 'web/no-style-writes';
 async function rules(path: string, source: string) {
   const [file] = await eslint.lintText(source, { filePath: 'src/' + path });
   return file?.messages.map((message) => message.ruleId);
@@ -91,5 +98,56 @@ describe('web conventions', () => {
       await rules('features/tasks/stores/a.ts', 'createUiStore(set=>({reset:()=>set({})}))'),
     ).toEqual([]);
     expect(await rules('routes/a.tsx', '<p className="data-[state=active]:p-4"/>')).toEqual([]);
+  });
+  it.each([
+    ['<p className="ease-in"/>', easing],
+    ['cn("hover:ease-in")', easing],
+    ['cva("!ease-in")', easing],
+    ['const base = "p-4 ease-in!"', easing],
+    ['<p className="duration-400"/>', timing],
+    ['cn("md:delay-500")', timing],
+    ['cn("motion-safe:duration-1000")', timing],
+    ['cn("delay-301")', timing],
+    ['<p className="scale-0"/>', scale],
+    ['cn("data-[state=open]:scale-50")', scale],
+    ['cn("-scale-50")', scale],
+    ['cn("group-hover:scale-x-90")', scale],
+    ['cn("!scale-y-0")', scale],
+    ['cn("scale-z-75")', scale],
+    ['<p className="animate-bounce"/>', keyframes],
+    ['cn("motion-safe:animate-pulse")', keyframes],
+    ['cn("animate-ping!")', keyframes],
+    ['<p className="transition"/>', property],
+    ['cn("transition-all")', property],
+    ['cn("hover:transition")', property],
+    ['cn("!transition-shadow")', property],
+    ['cva("transition-discrete")', property],
+    ['const base = "hover:transition"', property],
+    ['<p className={`p-4 ${x} transition-all`}/>', property],
+    ['el.style.setProperty("--x", "1px")', styles],
+    ['ref.current?.style.setProperty("--drag", y)', styles],
+    ['el.style.transform = "none"', styles],
+    ['el.style["--x"] = "1px"', styles],
+    ['el.style = "color: red"', styles],
+  ])('flags motion in %s', async (source, rule) => {
+    expect(await rules('routes/a.tsx', source)).toEqual([rule]);
+  });
+  it.each([
+    'cn("ease-in-out ease-out ease-linear duration-300 delay-300 duration-150")',
+    'cn("scale-95 scale-97 scale-100 scale-105 -scale-100 scale-x-95 scale-3d")',
+    'cn("animate-spin animate-none transition-transform transition-opacity")',
+    'cn("transition-colors transition-none")',
+    '<p className="hover:ease-out md:duration-200 data-[state=open]:scale-95 motion-safe:animate-spin hover:transition-colors !transition-opacity transition-transform!"/>',
+    '<button aria-label="Ease in" title="transition">Transition</button>',
+    'const step = "transition"; const label = "ease in and out"',
+    "track('task_transitioned'); mutationKey: ['tasks', 'transition']",
+    '<p className={`${x}ease-in`}/>',
+    'const color = el.style.color',
+  ])('allows %s', async (source) => {
+    expect(await rules('routes/a.tsx', source)).toEqual([]);
+  });
+  it('keeps keyframe animations out of the theme', () => {
+    const css = readFileSync(new URL('styles.css', import.meta.url), 'utf8');
+    expect(css).not.toMatch(/@keyframes|--animate-(?!spin\b)/);
   });
 });

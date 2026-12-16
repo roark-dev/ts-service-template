@@ -13,6 +13,10 @@ Use one npm install and one lockfile. Keep the generated route tree and SQL migr
   Use the local shadcn components in `components/ui` first. Use Radix for
   keyboard and focus behavior, Lucide for icons and CVA for variants.
   Use token classes. Avoid inline styles, arbitrary values and Tailwind 3 config.
+- Keep motion quick and cheap. Lint bans `ease-in`, durations and delays over
+  300ms, scales below `scale-95`, keyframe `animate-*` except `animate-spin`,
+  and transitions other than transform, opacity and colors. Never write
+  styles or CSS variables from JavaScript. Keep `@keyframes` out of `styles.css`.
 - Put a feature in `web/src/features/<name>`. Add layers as needed.
   Its `index.ts` only re-exports its public interface. Import other features
   through that file. Keep the dependency graph acyclic.
