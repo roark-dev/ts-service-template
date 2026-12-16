@@ -9,7 +9,7 @@ export function TabsList(props: ComponentProps<typeof Primitive.List>) {
 export function TabsTrigger(props: ComponentProps<typeof Primitive.Trigger>) {
   return (
     <Primitive.Trigger
-      className="h-control-sm rounded-md px-control-x text-sm font-medium text-muted-foreground capitalize focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+      className="h-control-sm rounded-md px-control-x text-sm font-medium text-muted-foreground capitalize focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-raised"
       {...props}
     />
   );

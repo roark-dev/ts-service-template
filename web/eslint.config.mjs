@@ -3,9 +3,13 @@ import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescrip
 import { importX } from 'eslint-plugin-import-x';
 import tseslint from 'typescript-eslint';
 import { banEffects, mountOnly } from './eslint/effects.mjs';
+import { elevation } from './eslint/elevation.mjs';
 import { motion } from './eslint/motion.mjs';
 
 const root = path.join(import.meta.dirname, 'src');
+// Class-string rules, shared by src/ and the playground.
+const classRules = { ...motion, ...elevation };
+const errors = (names) => Object.fromEntries(names.map((name) => [`web/${name}`, 'error']));
 const layers = {
   logic: ['logic'],
   stores: ['logic', 'stores'],
@@ -217,7 +221,10 @@ export default [
   },
   {
     files: ['**/*.{ts,tsx}'],
-    plugins: { 'import-x': importX, web: { rules: { architecture, tokens, reasons, ...motion } } },
+    plugins: {
+      'import-x': importX,
+      web: { rules: { architecture, tokens, reasons, ...classRules } },
+    },
     settings: {
       'import-x/extensions': ['.ts', '.tsx', '.js'],
       'import-x/resolver-next': [
@@ -236,20 +243,13 @@ export default [
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
-    rules: {
-      'web/architecture': 'error',
-      'web/tokens': 'error',
-      ...Object.fromEntries(Object.keys(motion).map((name) => [`web/${name}`, 'error'])),
-    },
+    rules: errors(['architecture', 'tokens', ...Object.keys(classRules)]),
   },
   {
     // The local design playground renders the real tokens and components, so it
     // follows the same class rules. It sits outside src/ and never ships.
     files: ['playground/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
-    rules: {
-      'web/tokens': 'error',
-      ...Object.fromEntries(Object.keys(motion).map((name) => [`web/${name}`, 'error'])),
-    },
+    rules: errors(['tokens', ...Object.keys(classRules)]),
   },
 ];
