@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => {
     plugins: [tailwindcss(), mode !== 'test' && tanstackStart(), react()],
     test: {
       environment: 'jsdom',
-      include: ['src/**/*.test.{ts,tsx}'],
+      include: ['src/**/*.test.{ts,tsx}', 'playground/**/*.test.{ts,tsx}'],
       coverage: {
         provider: 'v8',
         include: ['src/features/*/{logic,stores,hooks}/**/*.{ts,tsx}', 'src/lib/useMountEffect.ts'],

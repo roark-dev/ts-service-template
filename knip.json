@@ -5,11 +5,13 @@
     "web/src/routes/**/*.tsx",
     "web/src/**/*.test.{ts,tsx}",
     "web/e2e/**/*.ts",
-    "web/*.config.{ts,mjs}"
+    "web/*.config.{ts,mjs}",
+    "web/playground/**/*.test.{ts,tsx}"
   ],
   "project": [
     "src/**/*.ts",
     "web/src/**/*.{ts,tsx,css}",
+    "web/playground/**/*.{ts,tsx,css}",
     "web/e2e/**/*.ts",
     "web/*.config.{ts,mjs}"
   ],

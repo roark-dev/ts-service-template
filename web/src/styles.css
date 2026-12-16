@@ -14,7 +14,13 @@
   }
 }
 
-:root {
+:root,
+.light {
+  color-scheme: light;
+  --radius: 0.5rem;
+  --control-h: 3rem;
+  --control-h-sm: 2rem;
+  --control-px: 1rem;
   --background: #fcfcf9;
   --foreground: #192a27;
   --primary: #126252;
@@ -25,6 +31,18 @@
   --border: #dbe3de;
   --ring: #2c8070;
   --destructive: #b42318;
+  --destructive-foreground: white;
+  --card: #ffffff;
+  --card-foreground: #192a27;
+  --popover: #ffffff;
+  --popover-foreground: #192a27;
+  --secondary: #e2ebe6;
+  --secondary-foreground: #192a27;
+  --accent: #eef4f0;
+  --accent-foreground: #192a27;
+  --success: #15803d;
+  --warning: #b45309;
+  --info: #1d4ed8;
 }
 .dark {
   color-scheme: dark;
@@ -38,6 +56,18 @@
   --border: #324e46;
   --ring: #7dd3b7;
   --destructive: #ffa5a5;
+  --destructive-foreground: #3b0a06;
+  --card: #162a27;
+  --card-foreground: #edf4f1;
+  --popover: #1a302c;
+  --popover-foreground: #edf4f1;
+  --secondary: #2a4640;
+  --secondary-foreground: #edf4f1;
+  --accent: #233c36;
+  --accent-foreground: #edf4f1;
+  --success: #6ee7a0;
+  --warning: #fcd34d;
+  --info: #93c5fd;
 }
 @theme inline {
   --color-background: var(--background);
@@ -50,7 +80,28 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
   --color-ink: #113831;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  /* Control sizes: h-control, h-control-sm, size-control(-sm), px-control-x(-sm). */
+  --spacing-control: var(--control-h);
+  --spacing-control-sm: var(--control-h-sm);
+  --spacing-control-x: var(--control-px);
+  --spacing-control-x-sm: calc(var(--control-px) * 0.75);
 }
 /* Motion: strong curves start fast and settle, so UI responds instantly. */
 @theme {
