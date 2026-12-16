@@ -20,6 +20,7 @@ const colors = [
   'bg-success',
   'bg-warning',
   'bg-info',
+  'bg-scrim',
 ] as const;
 const radii = ['rounded-sm', 'rounded-md', 'rounded-lg', 'rounded-xl', 'rounded-full'] as const;
 const controls = [

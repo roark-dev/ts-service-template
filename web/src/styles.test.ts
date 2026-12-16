@@ -74,3 +74,24 @@ describe('elevation tokens', () => {
     },
   );
 });
+
+// The alpha of a translucent black such as `rgb(0 0 0 / 0.4)`, or 0.
+const black = (value: string) => Number(/^rgb\(0 0 0 \/ (0?\.\d+)\)$/.exec(value)?.[1] ?? 0);
+
+describe('scrim', () => {
+  const block = (selector: RegExp) => selector.exec(css)?.[1] ?? '';
+  const scrim = (selector: RegExp) => /--scrim: ([^;]+);/.exec(block(selector))?.[1] ?? '';
+
+  it('dims the page behind dialogs with translucent black in both themes', () => {
+    // A foreground-coloured scrim turns near-white in dark mode and lightens the page.
+    expect(black(scrim(/:root,\s*\.light \{([^}]*)\}/))).toBeGreaterThan(0);
+    expect(black(scrim(/\.dark \{([^}]*)\}/))).toBeGreaterThan(0);
+    expect(block(/@theme inline \{([^}]*)\}/)).toContain('--color-scrim: var(--scrim);');
+  });
+
+  it('is what the dialog overlay uses', () => {
+    const dialog = read('components/ui/dialog.tsx');
+    expect(dialog).toContain('bg-scrim');
+    expect(dialog).not.toContain('bg-foreground/');
+  });
+});
