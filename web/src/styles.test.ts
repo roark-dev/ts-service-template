@@ -1,0 +1,55 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const read = (path: string) => readFileSync(join(import.meta.dirname, path), 'utf8');
+const css = read('styles.css');
+const button = read('components/ui/button.tsx');
+
+// Brace depth at a position: 0 means the rule is unlayered and top-level.
+const depthAt = (source: string, index: number) => {
+  const before = source.slice(0, index);
+  return before.split('{').length - before.split('}').length;
+};
+
+describe('motion defaults', () => {
+  it('keeps class names in tests out of the shipped CSS', () => {
+    expect(css).toContain("@source not './**/*.test.{ts,tsx}';");
+  });
+
+  it('uses strong ease-out and ease-in-out curves', () => {
+    expect(css).toContain('--ease-out: cubic-bezier(0.23, 1, 0.32, 1);');
+    expect(css).toContain('--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);');
+    expect(css).toContain('--default-transition-timing-function: var(--ease-out);');
+  });
+
+  it('applies hover only on devices with a fine pointer', () => {
+    expect(css).toMatch(
+      /@custom-variant hover \{\s*@media \(hover: hover\) and \(pointer: fine\) \{\s*&:hover \{\s*@slot;/,
+    );
+  });
+
+  it('keeps fades and drops travel for reduced motion, outside every layer', () => {
+    const rule =
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\*,\s*::before,\s*::after \{\s*transition-property:([^;]+);/;
+    const match = rule.exec(css);
+    expect(match).not.toBeNull();
+    const properties = match?.[1]?.split(',').map((property) => property.trim()) ?? [];
+    expect(properties).toEqual(expect.arrayContaining(['opacity', 'color', 'background-color']));
+    for (const travel of ['transform', 'translate', 'scale', 'rotate', 'all']) {
+      expect(properties).not.toContain(travel);
+    }
+    expect(depthAt(css, match?.index ?? -1)).toBe(0);
+  });
+
+  it('spins faster than the 1s default with the built-in keyframes', () => {
+    expect(css).toContain('--animate-spin: spin 700ms linear infinite;');
+    expect(css).not.toContain('@keyframes');
+  });
+
+  it('presses buttons down with a transform transition', () => {
+    expect(button).toContain('active:scale-97');
+    expect(button).toContain('transition-transform');
+  });
+});

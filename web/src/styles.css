@@ -1,5 +1,15 @@
 @import 'tailwindcss' source('./');
+/* Test files name classes as data; scanning them would ship those utilities. */
+@source not './**/*.test.{ts,tsx}';
 @custom-variant dark (&:where(.dark, .dark *));
+/* Touch screens fire :hover on tap and leave it stuck; hover only real pointers. */
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
 
 :root {
   --background: #fcfcf9;
@@ -38,6 +48,25 @@
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
   --color-ink: #113831;
+}
+/* Motion: strong curves start fast and settle, so UI responds instantly. */
+@theme {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --default-transition-timing-function: var(--ease-out);
+  --animate-spin: spin 700ms linear infinite;
+}
+/* Reduced motion keeps fades and colour changes but snaps anything that
+   travels. Unlayered on purpose: unlayered CSS beats every @layer, so this
+   wins over utilities such as transition-transform in @layer utilities. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-property:
+      opacity, color, background-color, border-color, outline-color, text-decoration-color, fill,
+      stroke;
+  }
 }
 @layer base {
   body {
