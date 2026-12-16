@@ -3,23 +3,23 @@ import { cn } from '../../src/components/ui/cn';
 
 // Every class is spelled out so Tailwind's scanner generates it.
 const colors = [
-  ['background', 'bg-background'],
-  ['foreground', 'bg-foreground'],
-  ['card', 'bg-card'],
-  ['popover', 'bg-popover'],
-  ['primary', 'bg-primary'],
-  ['primary-foreground', 'bg-primary-foreground'],
-  ['secondary', 'bg-secondary'],
-  ['accent', 'bg-accent'],
-  ['muted', 'bg-muted'],
-  ['muted-foreground', 'bg-muted-foreground'],
-  ['border', 'bg-border'],
-  ['input', 'bg-input'],
-  ['ring', 'bg-ring'],
-  ['destructive', 'bg-destructive'],
-  ['success', 'bg-success'],
-  ['warning', 'bg-warning'],
-  ['info', 'bg-info'],
+  'bg-background',
+  'bg-foreground',
+  'bg-card',
+  'bg-popover',
+  'bg-primary',
+  'bg-primary-foreground',
+  'bg-secondary',
+  'bg-accent',
+  'bg-muted',
+  'bg-muted-foreground',
+  'bg-border',
+  'bg-input',
+  'bg-ring',
+  'bg-destructive',
+  'bg-success',
+  'bg-warning',
+  'bg-info',
 ] as const;
 const radii = ['rounded-sm', 'rounded-md', 'rounded-lg', 'rounded-xl', 'rounded-full'] as const;
 const controls = [
@@ -59,10 +59,10 @@ export function Foundations() {
     <>
       <Section title="Color tokens">
         <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
-          {colors.map(([name, swatch]) => (
-            <div key={name} className="space-y-1">
+          {colors.map((swatch) => (
+            <div key={swatch} className="space-y-1">
               <div className={cn('h-10 rounded-md border border-border', swatch)} />
-              <p className="truncate text-xs text-muted-foreground">{name}</p>
+              <p className="truncate text-xs text-muted-foreground">{swatch.replace('bg-', '')}</p>
             </div>
           ))}
         </div>
