@@ -18,7 +18,9 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18
+        # Docker's official images via Amazon's public mirror: no account needed, and
+        # CI does not depend on Docker Hub's sign-in on hosted runners.
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_DB: test
           POSTGRES_USER: app

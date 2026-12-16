@@ -2,7 +2,7 @@
 # The phantom-dependency lint ban (eslint.config.mjs) exists precisely so this
 # image cannot be missing a transitively-resolved package at runtime.
 
-FROM node:22-slim AS build
+FROM public.ecr.aws/docker/library/node:22-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -10,7 +10,7 @@ COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 RUN npm run build:api
 
-FROM node:22-slim
+FROM public.ecr.aws/docker/library/node:22-slim
 ENV NODE_ENV=production
 WORKDIR /app
 COPY package.json package-lock.json ./

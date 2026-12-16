@@ -7,7 +7,7 @@
 
 services:
   postgres:
-    image: postgres:18
+    image: public.ecr.aws/docker/library/postgres:18
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app # local dev only; production uses managed secrets
