@@ -1,8 +1,19 @@
 // @vitest-environment node
+import { readdirSync } from 'node:fs';
 import { ESLint } from 'eslint';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 const eslint = new ESLint();
+// Typed lint builds the TypeScript program lazily: the first case to import a
+// component pays for loading its types (seconds on a busy CI runner). Load
+// every shared component once here, under its own ceiling, so no single case
+// inherits that and trips the default 5s test timeout.
+beforeAll(async () => {
+  const ui = readdirSync(new URL('components/ui', import.meta.url))
+    .filter((name) => name.endsWith('.tsx') && !name.includes('.test.'))
+    .map((name, i) => `import * as M${i} from './components/ui/${name.slice(0, -4)}';`);
+  await eslint.lintText(ui.join('\n'), { filePath: 'src/warm-up.tsx' });
+}, 60_000);
 async function lint(filePath: string, source: string) {
   const [file] = await eslint.lintText(source, { filePath });
   return file?.messages.map((message) => message.ruleId);
