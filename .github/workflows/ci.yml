@@ -1,6 +1,9 @@
 # The enforcement layer: branch protection should require these jobs. The
 # pre-push hook (.githooks/pre-push) is fast local feedback only — this is
 # where the full suite + coverage ratchets actually gate.
+#
+# `static` + `unit` together run exactly what `npm run check` runs locally,
+# split across parallel runners so wall time is the slowest job, not the sum.
 name: ci
 
 on:
@@ -13,23 +16,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quality:
+  # typecheck + both linters + knip + prettier (the static half of `check`).
+  static:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    services:
-      postgres:
-        # Docker's official images via Amazon's public mirror: no account needed, and
-        # CI does not depend on Docker Hub's sign-in on hosted runners.
-        image: public.ecr.aws/docker/library/postgres:18
-        env:
-          POSTGRES_DB: test
-          POSTGRES_USER: app
-          POSTGRES_PASSWORD: test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U app -d test"
-          --health-interval 5s --health-timeout 3s --health-retries 10
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,15 +27,66 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # typecheck + both linters + knip + prettier in parallel, then the full
-      # test suite with coverage thresholds (the same `check` you run locally).
-      - run: npm run check
+      - run: npm run check:static
+
+  # The test half of `check`, with coverage thresholds: one runner per suite.
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        suite: [api, web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:${{ matrix.suite }}
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Boot Postgres in the background so the image pull and initdb overlap
+      # npm ci, the build and the browser install, instead of blocking job start
+      # the way a `services:` container does. Docker's official images via
+      # Amazon's public mirror: no account needed, and CI does not depend on
+      # Docker Hub's sign-in on hosted runners.
+      - name: Start Postgres
+        run: >-
+          docker run -d --name pg -p 5432:5432
+          -e POSTGRES_DB=test -e POSTGRES_USER=app -e POSTGRES_PASSWORD=test
+          public.ecr.aws/docker/library/postgres:18
+          > "$RUNNER_TEMP/pg.log" 2>&1 &
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
       # The deployment artifact is part of the gate: prove the emit config
       # (tsconfig.build.json) actually builds, not just that --noEmit passes.
       - run: npm run build
       - name: Check generated routes
         run: git diff --exit-code -- web/src/routeTree.gen.ts
-      - run: npx playwright install --with-deps chromium
+      - name: Read Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # Headless shell only: the e2e config never runs headed. On a cache hit
+      # the download is a no-op and this only installs the OS packages.
+      - run: npx playwright install --with-deps --only-shell chromium
+      # TCP, not the socket: the image's init-time server listens on the socket
+      # only, then restarts, so a socket check can pass too early.
+      - name: Wait for Postgres
+        run: >-
+          timeout 60 sh -c 'until docker exec pg pg_isready -h 127.0.0.1 -U app -d test; do sleep 1; done'
+          || { cat "$RUNNER_TEMP/pg.log"; docker logs pg; exit 1; }
       - name: Check cold-load budget, accessibility and user flows
         run: npm run test:e2e
         env:
