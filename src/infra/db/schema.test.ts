@@ -55,9 +55,19 @@ describe('migrations', () => {
         updatedAt: '2026-01-01T00:00:00.000Z',
       })
       .returning();
-    expect(row?.id).toMatch(/^[0-9a-f-]{36}$/);
+    // `tsk_` plus a uuidv7: the version nibble opens the third uuid group.
+    expect(row?.id).toMatch(/^tsk_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(row?.title).toBe('round trip');
     expect(row?.status).toBe('pending');
+  });
+
+  it('rejects an id without the tsk_ prefix', async () => {
+    await expectDbError(
+      testDb.db.execute(
+        sql`insert into tasks (id, title, status, created_at, updated_at) values ('00000000-0000-4000-8000-000000000001', 't', 'pending', now(), now())`,
+      ),
+      /violates check constraint "tasks_id_format"/,
+    );
   });
 
   it('rejects a NULL title', async () => {

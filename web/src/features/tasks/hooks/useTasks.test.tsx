@@ -12,7 +12,7 @@ import { useTasks } from './useTasks';
 
 it('loads server data with Query, filters locally, and refreshes after a mutation', async () => {
   const row = {
-    id: '00000000-0000-4000-8000-000000000001',
+    id: 'tsk_00000000-0000-4000-8000-000000000001',
     title: 'Ship',
     status: 'done',
     createdAtMs: 1,
@@ -20,7 +20,7 @@ it('loads server data with Query, filters locally, and refreshes after a mutatio
   };
   const created = {
     ...row,
-    id: '00000000-0000-4000-8000-000000000002',
+    id: 'tsk_00000000-0000-4000-8000-000000000002',
     title: 'Review',
     status: 'pending',
   };

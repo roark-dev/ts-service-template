@@ -6,12 +6,16 @@
  * Time arrives as a value (`nowMs`), identity is assigned by the db layer.
  */
 import { InvalidTitleError } from './errors.js';
+import type { Id } from './id.js';
 
 export const TASK_STATUSES = ['pending', 'in_progress', 'done', 'canceled'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
+export const TASK_ID_PREFIX = 'tsk';
+export type TaskId = Id<typeof TASK_ID_PREFIX>;
+
 export interface Task {
-  readonly id: string;
+  readonly id: TaskId;
   readonly title: string;
   readonly status: TaskStatus;
   readonly createdAtMs: number;

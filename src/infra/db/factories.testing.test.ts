@@ -36,7 +36,7 @@ describe('insertTask', () => {
   it('inserts the bare defaults against the real migrated schema', async () => {
     const row = await insertTask(testDb.db);
 
-    expect(row.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(row.id).toMatch(/^tsk_[0-9a-f-]{36}$/);
     const persisted = await testDb.db.select().from(tasks);
     const only = requireRow(persisted);
     // Compared as a whole ROW, not field by field: a column added to the schema

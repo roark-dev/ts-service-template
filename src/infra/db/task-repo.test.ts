@@ -39,7 +39,7 @@ describe('insert', () => {
       createdAtMs: T0,
       updatedAtMs: T0,
     });
-    expect(task.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(task.id).toMatch(/^tsk_[0-9a-f-]{36}$/);
     expect(task.title).toBe('write the repo test');
     expect(task.status).toBe('pending');
     expect(task.createdAtMs).toBe(T0);
@@ -65,7 +65,7 @@ describe('getById', () => {
       createdAtMs: T0,
       updatedAtMs: T0,
     });
-    await expect(repo.getById('00000000-0000-4000-8000-000000000000')).resolves.toBeUndefined();
+    await expect(repo.getById('tsk_00000000-0000-4000-8000-000000000000')).resolves.toBeUndefined();
   });
 });
 
@@ -112,7 +112,7 @@ describe('setStatus', () => {
 
   it('returns undefined for a missing id', async () => {
     await expect(
-      repo.setStatus('00000000-0000-4000-8000-000000000000', 'done', T0, 'pending'),
+      repo.setStatus('tsk_00000000-0000-4000-8000-000000000000', 'done', T0, 'pending'),
     ).resolves.toBeUndefined();
   });
 });

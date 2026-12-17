@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { createTaskService } from '../../app/task-service.js';
 import { systemClock } from '../../shared/clock.js';
 import { createLogger } from '../../shared/logger.js';
+import { TaskWire } from '../../shared/tasks.js';
 import { buildApp } from '../http/app.js';
 import { createAuth } from './auth.js';
 import { createMigratedTestDb } from './pglite.testing.js';
@@ -43,7 +44,7 @@ it('stores sessions in Postgres and isolates two users across requests', async (
       }
       const created = await agent.post('/trpc/tasks.create').send({ title: name }).expect(200);
       firstId = z
-        .object({ result: z.object({ data: z.object({ id: z.uuid() }) }) })
+        .object({ result: z.object({ data: z.object({ id: TaskWire.shape.id }) }) })
         .parse(created.body).result.data.id;
       expect(JSON.stringify(created.body)).not.toContain('userId');
 

@@ -7,15 +7,17 @@ import { track } from '../lib/analytics';
 
 export const Route = createFileRoute('/tasks/$id')({
   loader: async ({ context: { api, queryClient }, params }) => {
-    if (!TaskId.safeParse(params).success) throw notFound();
-    await queryClient.ensureQueryData(api.detail(params.id));
+    const parsed = TaskId.safeParse(params);
+    if (!parsed.success) throw notFound();
+    await queryClient.ensureQueryData(api.detail(parsed.data.id));
   },
   component: TaskDetail,
 });
 
 function TaskDetail() {
   const { api, queryClient } = Route.useRouteContext();
-  const { id } = Route.useParams();
+  // The loader already rejected a malformed id; parsing again types it.
+  const id = Route.useParams({ select: (params) => TaskId.parse(params).id });
   const { data: task } = useSuspenseQuery(api.detail(id));
   const change = useMutation({
     mutationFn: api.transition,

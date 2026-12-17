@@ -15,6 +15,13 @@
       "when": 1797263544678,
       "tag": "0001_faithful_leader",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797544419540,
+      "tag": "0002_prefixed_task_ids",
+      "breakpoints": true
     }
   ]
 }

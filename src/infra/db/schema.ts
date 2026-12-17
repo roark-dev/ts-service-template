@@ -4,8 +4,19 @@
  * harness and the real migrator both apply THOSE migrations, so tests exercise
  * exactly what production runs.
  */
-import { boolean, index, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { TASK_STATUSES } from '../../domain/task.js';
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  check,
+  index,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  type AnyPgColumn,
+} from 'drizzle-orm/pg-core';
+import type { Id } from '../../domain/id.js';
+import { TASK_ID_PREFIX, TASK_STATUSES } from '../../domain/task.js';
 
 // Spread keeps the domain tuple as the single source of truth; schema.test.ts
 // pins the enum ⟷ domain lockstep.
@@ -68,12 +79,32 @@ export const verification = pgTable(
   (t) => [index('verification_identifier_idx').on(t.identifier)],
 );
 
+// --- Prefixed ids (ADR-0006). ---------------------------------------------
+// `{prefix}_{uuidv7}` text: the database supplies the default with Postgres
+// 18's built-in uuidv7(), so ids sort roughly by creation time; a caller may
+// still supply its own. A `{table}_id_format` CHECK pins the prefix and UUID
+// shape, and `$type` gives each table's id its own TypeScript type. The Better
+// Auth tables above keep the plain text ids the auth library generates.
+
+const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
+function prefixedId<P extends string>(prefix: P) {
+  return text('id')
+    .$type<Id<P>>()
+    .primaryKey()
+    .default(sql.raw(`('${prefix}_' || uuidv7())`));
+}
+
+function idFormat(table: string, prefix: string, id: AnyPgColumn) {
+  return check(`${table}_id_format`, sql`${id} ~ ${sql.raw(`'^${prefix}_${UUID_PATTERN}$'`)}`);
+}
+
 export const tasks = pgTable(
   'tasks',
   {
     // Legacy tasks have no owner. No signed-in user can access them.
     userId: userId(),
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: prefixedId(TASK_ID_PREFIX),
     title: text('title').notNull(),
     status: taskStatus('status').notNull(),
     // mode: 'string' — timestamps cross the repo boundary as ISO strings and are
@@ -82,5 +113,8 @@ export const tasks = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
   },
-  (t) => [index('tasks_user_created_idx').on(t.userId, t.createdAt, t.id)],
+  (t) => [
+    index('tasks_user_created_idx').on(t.userId, t.createdAt, t.id),
+    idFormat('tasks', TASK_ID_PREFIX, t.id),
+  ],
 );
