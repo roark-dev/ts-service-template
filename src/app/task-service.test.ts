@@ -22,7 +22,7 @@ function inMemoryRepo(): TaskRepo & { rows: Map<string, Task> } {
   return {
     rows,
     insert: async (row) => {
-      const task: Task = { id: `id-${String(nextId++)}`, ...row };
+      const task: Task = { id: `tsk_${String(nextId++)}`, ...row };
       rows.set(task.id, task);
       return Promise.resolve(task);
     },
@@ -80,7 +80,7 @@ describe('getTask', () => {
     const { service } = makeService();
     const created = await service.createTask('a');
     await expect(service.getTask(created.id)).resolves.toEqual(created);
-    await expect(service.getTask('nope')).rejects.toBeInstanceOf(TaskNotFoundError);
+    await expect(service.getTask('tsk_nope')).rejects.toBeInstanceOf(TaskNotFoundError);
   });
 });
 
@@ -124,7 +124,7 @@ describe('transitionTask', () => {
 
   it('throws TaskNotFoundError for a missing task', async () => {
     const { service } = makeService();
-    await expect(service.transitionTask('nope', 'in_progress')).rejects.toBeInstanceOf(
+    await expect(service.transitionTask('tsk_nope', 'in_progress')).rejects.toBeInstanceOf(
       TaskNotFoundError,
     );
   });

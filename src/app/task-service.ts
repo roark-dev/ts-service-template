@@ -10,19 +10,20 @@ import {
   normalizeTitle,
   staleCutoffMs,
   type Task,
+  type TaskId,
   type TaskStatus,
 } from '../domain/task.js';
 import type { Clock } from '../shared/clock.js';
 
 export class TaskNotFoundError extends Error {
-  constructor(readonly id: string) {
+  constructor(readonly id: TaskId) {
     super(`Task not found: ${id}`);
     this.name = 'TaskNotFoundError';
   }
 }
 
 export class TaskChangedError extends Error {
-  constructor(readonly id: string) {
+  constructor(readonly id: TaskId) {
     super(`Task changed: ${id}`);
     this.name = 'TaskChangedError';
   }
@@ -36,10 +37,10 @@ export interface TaskRepo {
     createdAtMs: number;
     updatedAtMs: number;
   }): Promise<Task>;
-  getById(id: string): Promise<Task | undefined>;
+  getById(id: TaskId): Promise<Task | undefined>;
   list(limit: number, offset?: number): Promise<Task[]>;
   setStatus(
-    id: string,
+    id: TaskId,
     status: TaskStatus,
     updatedAtMs: number,
     expected: TaskStatus,
@@ -50,14 +51,14 @@ export interface TaskRepo {
 
 export interface TaskService {
   createTask(title: string): Promise<Task>;
-  getTask(id: string): Promise<Task>;
+  getTask(id: TaskId): Promise<Task>;
   /**
    * List tasks oldest-first, at most `limit`. The cap is edge policy: the
    * wire contract (shared/tasks.ts) validates 1..MAX_LIST_LIMIT and
    * the limit arrives here as a value — the same pattern as time via Clock.
    */
   listTasks(limit: number, offset?: number): Promise<Task[]>;
-  transitionTask(id: string, to: TaskStatus): Promise<Task>;
+  transitionTask(id: TaskId, to: TaskStatus): Promise<Task>;
   /** The worker's maintenance pass; returns how many tasks were canceled. */
   cancelStaleTasks(staleAfterMs: number): Promise<number>;
 }

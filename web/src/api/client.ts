@@ -27,7 +27,7 @@ export function createApi(origin: string, cookie: string) {
       getNextPageParam: (page, _pages, offset) =>
         page.length === MAX_LIST_LIMIT ? offset + page.length : undefined,
     }),
-    detail: (id: string) =>
+    detail: (id: Parameters<typeof client.tasks.get.query>[0]['id']) =>
       queryOptions({
         queryKey: ['tasks', id],
         queryFn: async ({ signal }) =>

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { MAX_TITLE_LENGTH, TASK_STATUSES } from '../domain/task.js';
+import { MAX_TITLE_LENGTH, TASK_ID_PREFIX, TASK_STATUSES } from '../domain/task.js';
+import { prefixedId } from './id.js';
 
 /**
  * The list cap is edge policy and lives here, not in the use-case module:
@@ -14,7 +15,8 @@ export const MAX_LIST_LIMIT = 100;
 export const CreateTaskBody = z.strictObject({
   title: z.string().trim().min(1, 'Enter a task title.').max(MAX_TITLE_LENGTH),
 });
-export const TaskId = z.strictObject({ id: z.uuid() });
+const taskId = prefixedId(TASK_ID_PREFIX);
+export const TaskId = z.strictObject({ id: taskId });
 export const TransitionBody = TaskId.extend({ to: z.enum(TASK_STATUSES) });
 export const ListQuery = z.strictObject({
   offset: z.number().int().nonnegative().optional(),
@@ -26,7 +28,7 @@ export const ListQuery = z.strictObject({
 // only by being declared here.
 
 export const TaskWire = z.object({
-  id: z.uuid(),
+  id: taskId,
   title: z.string(),
   status: z.enum(TASK_STATUSES),
   createdAtMs: z.number(),

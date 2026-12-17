@@ -19,10 +19,10 @@ import * as domainErrorsModule from '../../domain/errors.js';
 import { ListQuery, MAX_LIST_LIMIT, TaskWire } from '../../shared/tasks.js';
 import { parseWire, resolveWireError, ResponseContractViolation } from './contract.js';
 
-const UUID = '00000000-0000-4000-8000-000000000001';
+const ID = 'tsk_00000000-0000-4000-8000-000000000001';
 
 const wireTask = {
-  id: UUID,
+  id: ID,
   title: 'ship it',
   status: 'pending',
   createdAtMs: 1_000,

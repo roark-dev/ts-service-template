@@ -11,14 +11,15 @@ import { TaskNotFoundError, type TaskService } from '../../app/task-service.js';
 import { InvalidTransitionError } from '../../domain/errors.js';
 import { canTransition, normalizeTitle, type Task } from '../../domain/task.js';
 import { createLogger } from '../../shared/logger.js';
+import { TaskWire } from '../../shared/tasks.js';
 import { buildApp, logOf } from './app.js';
 
-const UUID = '00000000-0000-4000-8000-000000000001';
+const ID = 'tsk_00000000-0000-4000-8000-000000000001';
 
 /** supertest's res.body is `any`; parse out the id instead of touching it raw. */
 const idOf = (res: { body: unknown }): string =>
-  z.object({ result: z.object({ data: z.object({ id: z.uuid() }) }) }).parse(res.body).result.data
-    .id;
+  z.object({ result: z.object({ data: z.object({ id: TaskWire.shape.id }) }) }).parse(res.body)
+    .result.data.id;
 
 const user = { id: 'alice', name: 'Alice' };
 const auth = {
@@ -67,7 +68,7 @@ function fakeService(): TaskService & { rows: Map<string, Task> } {
     rows,
     createTask: async (title) => {
       const task: Task = {
-        id: `00000000-0000-4000-8000-${String(next++).padStart(12, '0')}`,
+        id: `tsk_00000000-0000-4000-8000-${String(next++).padStart(12, '0')}`,
         title: normalizeTitle(title),
         status: 'pending',
         createdAtMs: 1_000 + next,
@@ -227,16 +228,19 @@ describe('tasks.get', () => {
     expect(res.body).toMatchObject({ result: { data: { title: 'find me' } } });
   });
 
-  it('rejects a non-uuid id with 400 before touching the service', async () => {
-    const res = await makeApp().get(get('not-a-uuid'));
-    expect(res.status).toBe(400);
-  });
+  it.each(['not-a-uuid', ID.slice('tsk_'.length), 'usr_' + ID.slice('tsk_'.length)])(
+    'rejects id %s with 400 before touching the service',
+    async (id) => {
+      const res = await makeApp().get(get(id));
+      expect(res.status).toBe(400);
+    },
+  );
 
   it('maps a missing task to 404', async () => {
-    const res = await makeApp().get(get(UUID));
+    const res = await makeApp().get(get(ID));
     expect(res.status).toBe(404);
     expect(res.body).toMatchObject({
-      error: { data: { code: 'NOT_FOUND', problem: { error: 'task_not_found', id: UUID } } },
+      error: { data: { code: 'NOT_FOUND', problem: { error: 'task_not_found', id: ID } } },
     });
   });
 });
@@ -251,7 +255,7 @@ describe('tasks.transition', () => {
   });
 
   it('rejects a status outside the enum with 400', async () => {
-    const res = await makeApp().post(transition).send({ id: UUID, to: 'paused' });
+    const res = await makeApp().post(transition).send({ id: ID, to: 'paused' });
     expect(res.status).toBe(400);
   });
 
@@ -271,7 +275,7 @@ describe('tasks.transition', () => {
   });
 
   it('maps a missing task to 404', async () => {
-    const res = await makeApp().post(transition).send({ id: UUID, to: 'in_progress' });
+    const res = await makeApp().post(transition).send({ id: ID, to: 'in_progress' });
     expect(res.status).toBe(404);
   });
 });
@@ -290,14 +294,14 @@ describe('unhandled errors', () => {
     const { logger, lines } = capturingLogger();
     const broken = fakeService();
     const malformed: Task = {
-      id: 'not-a-uuid',
+      id: 'tsk_not-a-uuid',
       title: 'x',
       status: 'pending',
       createdAtMs: 1,
       updatedAtMs: 1,
     };
     broken.getTask = async () => Promise.resolve(malformed);
-    const res = await supertest(makeServer(broken, logger)).get(get(UUID));
+    const res = await supertest(makeServer(broken, logger)).get(get(ID));
     expect(res.status).toBe(500);
     expect(res.body).toMatchObject({ error: { data: { code: 'INTERNAL_SERVER_ERROR' } } });
     await new Promise((resolve) => setImmediate(resolve));
