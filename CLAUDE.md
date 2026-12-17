@@ -22,10 +22,6 @@ resource; replace it with your real domain.
 - Validate at every edge with strict Zod schemas; map typed errors to HTTP
   statuses through the shared registry. Use tRPC for task requests.
 - Logging via pino (`shared/logger.ts`), never `console`.
-- Domain ids are prefixed text, `{prefix}_{uuidv7}` (`tsk_…`): the column
-  uses `prefixedId` + `idFormat` in `infra/db/schema.ts`, the type is
-  `Id<P>` from `domain/id.ts`, the edge schema is `prefixedId` from
-  `shared/id.ts` (ADR-0006).
 
 ## Development workflow
 
