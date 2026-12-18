@@ -1,0 +1,32 @@
+# Node from .nvmrc plus an installed node_modules. Run actions/checkout first.
+#
+# node_modules is cached whole, keyed on the OS, the resolved Node version and
+# the lockfile, so native packages are rebuilt whenever any of those change.
+# An exact hit skips `npm ci` (and so its `prepare` hook-path setup, which CI
+# never needs). A miss installs and saves straight away, before the job's own
+# steps can write build caches into node_modules or fail and skip the save.
+# setup-node's `cache: npm` stays: it keeps the npm download cache warm so a
+# miss (any lockfile change) installs without hitting the registry.
+name: setup
+description: Set up Node and node_modules, restoring node_modules from cache when the lockfile is unchanged.
+runs:
+  using: composite
+  steps:
+    - id: node
+      uses: actions/setup-node@v4
+      with:
+        node-version-file: .nvmrc
+        cache: npm
+    - id: modules
+      uses: actions/cache/restore@v4
+      with:
+        path: node_modules
+        key: node-modules-${{ runner.os }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('package-lock.json') }}
+    - if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci
+    - if: steps.modules.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: node_modules
+        key: ${{ steps.modules.outputs.cache-primary-key }}

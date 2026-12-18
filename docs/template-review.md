@@ -41,6 +41,6 @@ the production settings before release.
 4. **Sample limits.** The list uses 100-row pages and filters loaded rows. Use server-side
    filtering and cursor pagination for large or frequently changing data sets. The worker cancels pending tasks after a day
    by default. Replace that policy before running it for another domain.
-5. **Repository settings.** Require the static, unit, e2e, Docker and commitlint jobs on
-   the default branch. Review dependency advisories on each fork. A workflow
+5. **Repository settings.** Require the static (both matrix entries), unit (both
+   suites), e2e, Docker and commitlint jobs on the default branch. Review dependency advisories on each fork. A workflow
    file cannot set branch protection on a newly created repository.

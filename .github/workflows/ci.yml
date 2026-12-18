@@ -16,18 +16,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # typecheck + both linters + knip + prettier (the static half of `check`).
+  # The static half of `check`: exactly the scripts `check:static` runs, split
+  # so the serial oxlint -> eslint chain gets a runner to itself instead of
+  # sharing its cores with tsc, knip and prettier. Keep the two entries'
+  # union equal to `check:static`.
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      matrix:
+        scripts: [lint, typecheck knip format:check]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      - run: npm run check:static
+      - uses: ./.github/actions/setup
+      - run: npx npm-run-all --print-label --parallel ${{ matrix.scripts }}
 
   # The test half of `check`, with coverage thresholds: one runner per suite.
   unit:
@@ -38,11 +40,7 @@ jobs:
         suite: [api, web]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
+      - uses: ./.github/actions/setup
       - run: npm run test:${{ matrix.suite }}
 
   e2e:
@@ -61,11 +59,7 @@ jobs:
           public.ecr.aws/docker/library/postgres:18
           > "$RUNNER_TEMP/pg.log" 2>&1 &
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
+      - uses: ./.github/actions/setup
       # The deployment artifact is part of the gate: prove the emit config
       # (tsconfig.build.json) actually builds, not just that --noEmit passes.
       - run: npm run build
@@ -109,9 +103,5 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
+      - uses: ./.github/actions/setup
       - run: npx commitlint --from=${{ github.event.pull_request.base.sha }} --to=${{ github.event.pull_request.head.sha }}
