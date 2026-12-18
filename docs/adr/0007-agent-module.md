@@ -56,5 +56,5 @@ model provider so a fork can switch models with one setting (`LLM_MODEL`).
 - The `mastra` schema is outside our migrations: Mastra upgrades may change
   its tables on first use.
 - A fork that does not want an agent deletes `src/infra/agent/`,
-  `src/infra/http/agent-run.ts`, `src/infra/db/agent-store.ts`, their wiring
-  and the dependencies; knip points at anything left over.
+  `src/infra/http/agent-run.ts` and `agent-errors.ts`,
+  `src/infra/db/agent-store.ts`, their wiring and the dependencies; knip points at anything left over.

@@ -12,30 +12,13 @@ import { pipeUIMessageStreamToResponse } from 'ai';
 import type { RequestHandler } from 'express';
 import { z } from 'zod';
 import { AgentRequest, type AgentRuntime } from '../agent/index.js';
+import {
+  AgentUnavailableError,
+  InvalidAgentRequestError,
+  UnauthenticatedError,
+} from './agent-errors.js';
 
 export const AGENT_RUN_PATH = '/api/agent/run';
-
-export class UnauthenticatedError extends Error {
-  constructor() {
-    super('A signed-in session is required.');
-    this.name = 'UnauthenticatedError';
-  }
-}
-
-export class InvalidAgentRequestError extends Error {
-  constructor(detail: string) {
-    super(detail);
-    this.name = 'InvalidAgentRequestError';
-  }
-}
-
-/** No LLM is configured (OPENROUTER_API_KEY unset), so there is no agent. */
-export class AgentUnavailableError extends Error {
-  constructor() {
-    super('The agent is not configured.');
-    this.name = 'AgentUnavailableError';
-  }
-}
 
 // The wire shape reuses the seam's field schemas, so the route and the agent
 // cannot disagree on what a conversation id or a message is.
