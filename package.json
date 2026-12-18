@@ -8,6 +8,7 @@
     "node": ">=22.22.2 <23"
   },
   "scripts": {
+    "rehearse:aws": "bash scripts/rehearse-aws.sh",
     "deploy:aws": "node scripts/deploy-aws.mjs",
     "teardown:aws": "node scripts/teardown-aws.mjs",
     "test:aws:offline": "node --test scripts/*aws.test.mjs",

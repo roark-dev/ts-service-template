@@ -12,6 +12,25 @@ Use Node 22.22.2 or later in the 22 series, Bash, OpenSSL, a local Docker daemon
 
 The operator must be able to manage the three CloudFormation stacks and their EC2/VPC, RDS, Secrets Manager, ECR, IAM and S3 resources. Include instance role creation and PassRole, first-use service-linked roles, public AMI parameter lookup, ECR push, secret reads, SSM remote-host port forwarding and Run Command. These are privileged operations. The host has a separate role. Manual deployment requires no GitHub role or Cloudflare credentials.
 
+## One-command disposable rehearsal
+
+After the account and budget checks above, run `npm ci` and install Playwright Chromium with `npx playwright install chromium`. Use a dedicated test zone and a temporary AWS profile. Provide `CF_ZONE_ID` and a zone-scoped `CF_API_TOKEN` with Zone Read and DNS Edit through your secret manager. Do not put a token in arguments, a manifest or the checkout. Keep one operator per deployment.
+
+```bash
+args=(--profile sandbox --account 123456789012 --region us-east-1
+      --project demo --stage test --disposable --domain sandbox.example.com)
+npm run rehearse:aws -- "${args[@]}" --plan
+npm run rehearse:aws -- "${args[@]}"
+```
+
+Only the second command provisions resources, incurs charges, writes DNS and creates a synthetic user and task. It opts into the existing `--yes` deployment mode. Explicit account, STS, stack ownership and manifest checks still apply. The launcher selects a compatible Node 22 from PATH, nvm or a `NODE22_BIN` directory, then falls back to npm exec with Node 22.24.0, which may download that runtime. Normal deploy and teardown commands keep their existing prompts and protections.
+
+The runner accepts only `sandbox.<zone>` on an active zone. It refuses existing or wildcard records and verifies the new Elastic IP against the recorded host before creating a DNS-only A record with Auto TTL. It saves the record in `dns` in the private manifest. It checks authoritative DNS before local resolution to avoid caching an absent name. Allow about 40 minutes for negative caches plus resolver timeouts. A failed run may leave billable resources. If a DNS write succeeded but its ID was not saved, stop and reconcile ownership manually. Never adopt an existing record by name. A retry with the same manifest repeats the rehearsal and may add another synthetic user.
+
+The browser signs out and in, then checks the same task URL after the second release. The runner samples public health every few seconds, checks the release transition and stack inventory, and collects bounded memory and container observations on the verified test host. Missing overlap or a failed probe fails the rehearsal even if deployment succeeded. This does not test OOM recovery. Check unrelated production health and account inventory independently.
+
+Review the teardown preview and obtain approval separately. Match the saved record ID and address before removing DNS. Wait out its observed TTL and confirm the address no longer resolves before purging. This command never deletes DNS or infrastructure.
+
 ## Deploy a disposable test
 
 Replace the account, profile and hostname below. Keep the shell variables for teardown.

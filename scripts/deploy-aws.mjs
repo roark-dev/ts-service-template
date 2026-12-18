@@ -212,8 +212,8 @@ export function checkTarget(saved, aws) {
     throw Error('Deployment already exists. Restore the original manifest before continuing.');
 }
 
-async function main() {
-  const c = configure(process.argv.slice(2));
+export async function main(args = process.argv.slice(2), beforeRelease) {
+  const c = configure(args);
   const aws = cli(c.profile, c.region);
   const fresh = !existsSync(c.manifest);
   const saved = fresh ? createDeployment(c) : JSON.parse(readFileSync(c.manifest, 'utf8'));
@@ -275,7 +275,8 @@ async function main() {
   if (fresh) write(c.manifest);
   checkTarget(saved, aws);
   const out = provision(c, saved, aws, persist);
-  log('Cloudflare DNS only, Auto TTL. Add A', c.domain, '→', out.PublicIP);
+  if (beforeRelease) await beforeRelease({ c, saved, aws, out, persist });
+  else log('Cloudflare DNS only, Auto TTL. Add A', c.domain, '→', out.PublicIP);
   if (c.www) log('CNAME www.' + c.domain, '→', c.domain);
   await release({ c, saved, aws, persist, out, image, log });
   if (!c.disposable)
