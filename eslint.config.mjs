@@ -278,7 +278,8 @@ export default tseslint.config(
       ],
 
       // Architecture: no import cycles, ever.
-      'import-x/no-cycle': 'error',
+      // ignoreExternal: node_modules can't import back into src; walking it only costs time.
+      'import-x/no-cycle': ['error', { ignoreExternal: true }],
 
       // Phantom-dependency ban: only declared runtime deps may be imported in
       // production code. A transitively-present package resolves locally but
