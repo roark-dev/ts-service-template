@@ -10,3 +10,4 @@ reports/
 .tanstack/
 test-results/
 playwright-report/
+.tsbuild/

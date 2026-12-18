@@ -3,7 +3,7 @@
  * Pins the two properties the contract module exists to provide:
  *
  * 1. COMPLETENESS: every typed error class exported by domain/errors.ts,
- *    app/task-service.ts and http/agent-run.ts resolves through the error
+ *    app/task-service.ts and http/agent-errors.ts resolves through the error
  *    registry to a non-500 response. Found by reflection, not a hand list — a new error class added
  *    tomorrow fails here until it gets a registry entry (ADR-0003 house
  *    style: the self-test is the registry of what is enforced).
@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import * as taskServiceModule from '../../app/task-service.js';
 import * as domainErrorsModule from '../../domain/errors.js';
 import { ListQuery, MAX_LIST_LIMIT, TaskWire } from '../../shared/tasks.js';
-import * as agentRunModule from './agent-run.js';
+import * as agentErrorsModule from './agent-errors.js';
 import { parseWire, resolveWireError, ResponseContractViolation } from './contract.js';
 
 const ID = 'tsk_00000000-0000-4000-8000-000000000001';
@@ -46,7 +46,7 @@ function isErrorClass(v: unknown): v is ErrorClass {
 const MODULE_EXPORTS: unknown[] = [
   ...Object.values(domainErrorsModule),
   ...Object.values(taskServiceModule),
-  ...Object.values(agentRunModule),
+  ...Object.values(agentErrorsModule),
 ];
 
 // Typed errors resolve to a client error (4xx) unless their 5xx status is a

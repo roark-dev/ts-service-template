@@ -25,6 +25,7 @@
   },
   "ignorePatterns": [
     "dist",
+    ".tsbuild",
     "coverage",
     "test-results",
     "playwright-report",

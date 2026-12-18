@@ -4,6 +4,7 @@
 .git
 node_modules
 dist
+.tsbuild
 coverage
 reports
 .stryker-tmp

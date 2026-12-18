@@ -11,7 +11,7 @@ import {
   AgentUnavailableError,
   InvalidAgentRequestError,
   UnauthenticatedError,
-} from './agent-run.js';
+} from './agent-errors.js';
 
 export const HealthWire = z.strictObject({ status: z.literal('ok') });
 export const NotFoundWire = z.strictObject({ error: z.literal('not_found'), path: z.string() });
