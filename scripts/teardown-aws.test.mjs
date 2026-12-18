@@ -57,12 +57,27 @@ function fixture() {
     recordStack(manifest, layer, id, stack, rows);
     live.set(name, { stack, rows });
   }
+  manifest.stacks.core.data = { root: 'vol-root', database: 'db-id' };
   const options = {};
   function aws(service, action, ...params) {
     calls.push(action);
     const id = params[1];
     if (service === 'sts') return { Account: options.account ?? account };
-    if (service === 'rds') return { DBInstances: [{ DeletionProtection: !!options.protected }] };
+    if (service === 'ec2')
+      return {
+        Reservations: [
+          {
+            Instances: [
+              {
+                RootDeviceName: '/dev/xvda',
+                BlockDeviceMappings: [{ DeviceName: '/dev/xvda', Ebs: { VolumeId: 'vol-root' } }],
+              },
+            ],
+          },
+        ],
+      };
+    if (service === 'rds')
+      return { DBInstances: [{ DbiResourceId: 'db-id', DeletionProtection: !!options.protected }] };
     if (action === 'describe-stacks') {
       const current = live.get(id);
       return { Stacks: current ? [current.stack] : [] };
@@ -116,12 +131,12 @@ function fixture() {
       ),
   };
 }
-test('setup generates a unique searchable prefix per deployment', () => {
+await test('setup generates a unique searchable prefix per deployment', () => {
   const a = fixture().manifest.prefix;
   assert.match(a, /^demo-test-[a-f0-9]{12}$/);
   assert.notEqual(a, fixture().manifest.prefix);
 });
-test('plan and already removed deployments make no changes', () => {
+await test('plan and already removed deployments make no changes', () => {
   const f = fixture();
   f.run(args);
   f.live.clear();
@@ -146,20 +161,20 @@ for (const [name, change] of Object.entries({
   instance: (f) => (f.core.rows[0].PhysicalResourceId = 'i-other'),
   manifest: (f) => delete f.manifest.stacks.core,
 })) {
-  test('rejects ' + name + ' before any deletion', () => {
+  await test('rejects ' + name + ' before any deletion', () => {
     const f = fixture();
     change(f);
     assert.throws(() => f.run());
     assert.deepEqual(f.writes, []);
   });
 }
-test('requires the saved manifest and exact confirmation', () => {
+await test('requires the saved manifest and exact confirmation', () => {
   const f = fixture();
   assert.throws(() => f.run(args.slice(0, -2)));
   assert.throws(() => f.run([...args, '--confirm', target]));
   assert.deepEqual(f.writes, []);
 });
-test('only deletes recorded stack ARNs in order, ignoring similar names', () => {
+await test('only deletes recorded stack ARNs in order, ignoring similar names', () => {
   const f = fixture();
   f.live.set(f.manifest.prefix + '-core-other', { stack: { StackId: 'unrelated' } });
   f.run();
@@ -172,13 +187,13 @@ test('only deletes recorded stack ARNs in order, ignoring similar names', () => 
     Array.from({ length: 3 }, () => ['delete-stack', 'wait']).flat(),
   );
 });
-test('rechecks resources during deletion', () => {
+await test('rechecks resources during deletion', () => {
   const f = fixture();
   f.options.swap = true;
   assert.throws(() => f.run());
   assert.ok(!f.writes.includes(f.manifest.stacks.core.id));
 });
-test('stops on failure and resumes with remaining stacks', () => {
+await test('stops on failure and resumes with remaining stacks', () => {
   const f = fixture();
   f.options.failure = true;
   assert.throws(() => f.run(), /wait failed/);
@@ -188,7 +203,7 @@ test('stops on failure and resumes with remaining stacks', () => {
   f.run();
   assert.equal(f.writes.length, 3);
 });
-test('setup refuses to adopt an existing stack or overwrite a record', () => {
+await test('setup refuses to adopt an existing stack or overwrite a record', () => {
   const { manifest, core } = fixture();
   assert.throws(
     () => recordStack(manifest, 'core', core.stack.StackId, core.stack, core.rows),

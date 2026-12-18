@@ -244,7 +244,7 @@ dependencies for everything the API, worker or MCP process imports.
 6. Keep the ratchets: if a coverage floor blocks you, the answer is a test or
    an extracted shell with a justification — never a lowered number (ADR-0003).
 
-See the [AWS deployment proposal](docs/aws-deployment.md) for the planned hosting and manual Cloudflare setup.
+See the [AWS sandbox runbook](docs/aws-deployment.md) for deployment, manual Cloudflare DNS and teardown.
 
 ## Scripts
 

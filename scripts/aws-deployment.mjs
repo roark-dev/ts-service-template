@@ -58,3 +58,30 @@ export function inventory(rows) {
     })
     .toSorted(([a], [b]) => a.localeCompare(b));
 }
+
+// Stack summaries name a DB instance and omit the EC2 root volume. Pin both immutable IDs.
+export function dataResources(rows, aws) {
+  const physical = (type) => rows.find((r) => r.ResourceType === type).PhysicalResourceId;
+  const { Reservations } = aws(
+    'ec2',
+    'describe-instances',
+    '--instance-ids',
+    physical('AWS::EC2::Instance'),
+  );
+  const instance = Reservations[0].Instances[0];
+  const [disk] = instance.BlockDeviceMappings;
+  if (
+    instance.BlockDeviceMappings.length !== 1 ||
+    disk.DeviceName !== instance.RootDeviceName ||
+    !disk.Ebs?.VolumeId
+  )
+    throw Error('Unexpected EC2 disk attachment');
+  const [database] = aws(
+    'rds',
+    'describe-db-instances',
+    '--db-instance-identifier',
+    physical('AWS::RDS::DBInstance'),
+  ).DBInstances;
+  if (!database.DbiResourceId) throw Error('Missing database resource ID');
+  return { root: disk.Ebs.VolumeId, database: database.DbiResourceId };
+}

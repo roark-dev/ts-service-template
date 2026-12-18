@@ -10,6 +10,7 @@ export default defineConfig(({ mode }) => {
   const proxy = { '/trpc': API_ORIGIN, '/api/auth': API_ORIGIN };
   return {
     envDir: '..',
+    ssr: { noExternal: true },
     // Keep React cacheable across application edits. The browser test still
     // counts it and every other chunk in the same initial-load budget.
     environments: {
