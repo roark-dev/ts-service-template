@@ -1,0 +1,13 @@
+{
+  // The backend as a composite project, for web/tsconfig.json to reference:
+  // `tsc -b web` checks it once and emits only declarations, and the web
+  // program reads those instead of type-checking backend source again.
+  // tsconfig.json stays the base for the build, ESLint and the editor.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "outDir": ".tsbuild"
+  }
+}

@@ -10,6 +10,7 @@
     "types": ["node", "vite/client"],
     "rootDir": ".."
   },
+  "references": [{ "path": "../tsconfig.refs.json" }],
   "include": ["**/*.ts", "**/*.tsx"],
   "exclude": ["dist", "node_modules", "coverage"]
 }

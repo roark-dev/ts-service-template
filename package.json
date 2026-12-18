@@ -10,7 +10,7 @@
   "scripts": {
     "prepare": "test -d .git && git config core.hooksPath .githooks || true",
     "build": "npm run build:api && npm run build:web",
-    "typecheck": "tsc --noEmit && tsc -p web",
+    "typecheck": "tsc -b web",
     "lint": "oxlint --type-aware && eslint . && eslint web",
     "lint:fix": "eslint . --fix && eslint web --fix",
     "format": "prettier --write .",
