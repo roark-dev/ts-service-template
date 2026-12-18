@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 10
     strategy:
       matrix:
-        suite: [api, web]
+        suite: [api, web, teardown]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -94,6 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t ts-service-template-ci .
+      - run: bash infra/smoke.sh ts-service-template-ci
 
   commitlint:
     if: github.event_name == 'pull_request'

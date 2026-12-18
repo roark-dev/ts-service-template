@@ -1,37 +1,9 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { inventory } from './aws-deployment.mjs';
-
-function cli(profile, region) {
-  if (
-    process.env.AWS_ACCESS_KEY_ID ||
-    process.env.AWS_SESSION_TOKEN ||
-    process.env.AWS_WEB_IDENTITY_TOKEN_FILE
-  )
-    throw Error('Clear ambient AWS credentials and use a named profile.');
-  return (...args) => {
-    try {
-      const result = execFileSync(
-        'aws',
-        ['--profile', profile, '--region', region, '--output', 'json', '--no-cli-pager', ...args],
-        { encoding: 'utf8', stdio: 'pipe', maxBuffer: 8 * 1024 * 1024 },
-      );
-      return result.trim() ? JSON.parse(result) : {};
-    } catch (error) {
-      const message = String(error.stderr ?? error.message).trim();
-      if (
-        args[1] === 'describe-stacks' &&
-        message.includes('(ValidationError)') &&
-        message.endsWith('Stack with id ' + args[3] + ' does not exist')
-      )
-        return { Stacks: [] };
-      throw Error(message, { cause: error });
-    }
-  };
-}
+import { cli } from './aws-cli.mjs';
+import { dataResources, inventory } from './aws-deployment.mjs';
 
 const policies = new Map([
   ['AWS::S3::Bucket', 'Retain'],
@@ -53,8 +25,8 @@ export function teardown(
     ]),
   );
   const {
-    values: { profile, account, region, project, stage, confirm, manifest },
-  } = parseArgs({ args: argv, options });
+    values: { profile, account, region, project, stage, confirm, manifest, purge = false },
+  } = parseArgs({ args: argv, options: { ...options, purge: { type: 'boolean' } } });
   if (
     !profile ||
     !/^\d{12}$/.test(account ?? '') ||
@@ -71,7 +43,10 @@ export function teardown(
     !new RegExp('^' + project + '-' + stage + '-[a-f0-9]{12}$').test(prefix)
   )
     throw Error('Manifest target mismatch');
-  const confirmation = target + '/' + prefix;
+  if (purge && (stage !== 'test' || saved.disposable !== true))
+    throw Error('Purge requires a disposable test deployment');
+  if (saved.disposable && confirm && !purge) throw Error('Disposable deployment requires --purge');
+  const confirmation = (purge ? 'purge/' : '') + target + '/' + prefix;
   if (confirm !== undefined && confirm !== confirmation)
     throw Error('Confirmation must match ' + confirmation);
   const aws = client ?? cli(profile, region);
@@ -100,6 +75,8 @@ export function teardown(
       stack.CreationTime !== expected.created ||
       stack.LastUpdatedTime ||
       stack.ParentId ||
+      (saved.disposable &&
+        !stack.Tags?.some((tag) => tag.Key === 'Disposable' && tag.Value === 'true')) ||
       !stack.Tags?.some((tag) => tag.Key === 'DeploymentPrefix' && tag.Value === prefix) ||
       stack.StackName !== name ||
       !id.startsWith('arn:aws:cloudformation:' + region + ':' + account + ':stack/' + name + '/') ||
@@ -114,17 +91,46 @@ export function teardown(
     log(id);
     for (const resource of Object.values(resources)) {
       const policy = policies.get(resource.Type);
-      if (policy && resource.DeletionPolicy !== policy)
+      if (policy && resource.DeletionPolicy !== (saved.disposable ? 'Delete' : policy))
         throw Error(resource.Type + ' requires ' + policy);
     }
     const rows = cf('list-stack-resources').StackResourceSummaries;
     if (JSON.stringify(inventory(rows)) !== JSON.stringify(expected.resources))
       throw Error('Resource inventory changed for ' + name);
+    if (layer === 'core') {
+      const current = dataResources(rows, aws);
+      if (current.root !== expected.data?.root || current.database !== expected.data?.database)
+        throw Error('Database or EC2 disk identity changed');
+    }
     for (const r of rows) {
       const resource = resources[r.LogicalResourceId];
       if (resource?.Type !== r.ResourceType)
         throw Error('Unexpected resource ' + r.LogicalResourceId);
       log(resource.DeletionPolicy ?? 'Delete', r.ResourceType, r.PhysicalResourceId);
+      if (purge && r.ResourceType === 'AWS::S3::Bucket') {
+        const params = [
+          '--bucket',
+          r.PhysicalResourceId,
+          '--expected-bucket-owner',
+          account,
+          '--max-items',
+          '1',
+        ];
+        const objects = aws('s3api', 'list-object-versions', ...params);
+        const uploads = aws('s3api', 'list-multipart-uploads', ...params);
+        if (objects.Versions?.length || objects.DeleteMarkers?.length || uploads.Uploads?.length)
+          throw Error('Review nonempty bucket before purge: ' + r.PhysicalResourceId);
+      }
+      if (purge && r.ResourceType === 'AWS::ECR::Repository') {
+        const images = aws(
+          'ecr',
+          'describe-images',
+          '--repository-name',
+          r.PhysicalResourceId,
+        ).imageDetails;
+        if (images.some((image) => !saved.published?.includes(image.imageDigest)))
+          throw Error('Unrecorded ECR image. Review before purge.');
+      }
       if (r.ResourceType === 'AWS::RDS::DBInstance') {
         const [db] = aws(
           'rds',
@@ -150,7 +156,12 @@ export function teardown(
     if (confirm) throw Error(reason);
     log(reason);
   }
+  if (saved.disposable)
+    log(
+      'Disposable data will be deleted without snapshots. S3 must be empty. Use --purge for a purge preview.',
+    );
   if (!confirm) {
+    if (saved.disposable && !purge) return;
     log('To delete, rerun with --confirm ' + confirmation);
     return;
   }
