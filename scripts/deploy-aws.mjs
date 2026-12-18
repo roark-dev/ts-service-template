@@ -11,6 +11,7 @@ import { cli } from './aws-cli.mjs';
 import { createDeployment, dataResources, recordStack } from './aws-deployment.mjs';
 import { release } from './aws-release.mjs';
 import { updateStack } from './aws-update.mjs';
+import { releaseTarget } from './ci-aws.mjs';
 
 const log = (...parts) => process.stdout.write(parts.join(' ') + '\n');
 const layers = ['core', 'storage', 'access'];
@@ -277,6 +278,8 @@ async function main() {
   log('Cloudflare DNS only, Auto TTL. Add A', c.domain, '→', out.PublicIP);
   if (c.www) log('CNAME www.' + c.domain, '→', c.domain);
   await release({ c, saved, aws, persist, out, image, log });
+  if (!c.disposable)
+    log('Optional GitHub DEPLOY_TARGET', JSON.stringify(releaseTarget(c, saved, out)));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
