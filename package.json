@@ -8,6 +8,8 @@
     "node": ">=22.22.2 <23"
   },
   "scripts": {
+    "teardown:aws": "node scripts/teardown-aws.mjs",
+    "test:teardown": "node --test scripts/teardown-aws.test.mjs",
     "prepare": "test -d .git && git config core.hooksPath .githooks || true",
     "build": "npm run build:api && npm run build:web",
     "typecheck": "tsc -b web",
@@ -15,7 +17,7 @@
     "lint:fix": "eslint . --fix && eslint web --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "npm run test:api && npm run test:web",
+    "test": "npm run test:teardown && npm run test:api && npm run test:web",
     "test:watch": "vitest",
     "test:changed": "vitest run --changed origin/main && npm run test:web",
     "test:mutation": "stryker run",

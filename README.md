@@ -263,6 +263,8 @@ once before starting them. Add a shared server there, and a personal one with
   When the login expires, AWS calls fail on credentials: run step 3 again. A fork in another
   account or region changes the profile name, the endpoint and `AWS_REGION` in `.mcp.json`.
 
+See the [AWS deployment proposal](docs/aws-deployment.md) for the planned hosting and manual Cloudflare setup.
+
 ## Scripts
 
 | Script                                  | What                                                          |
