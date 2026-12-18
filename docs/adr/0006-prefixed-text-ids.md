@@ -34,7 +34,7 @@ table and declares it next to the entity in `domain/` (`TASK_ID_PREFIX`).
   so a validated request id needs no cast.
 - A link table gets its own prefixed id too, and keeps its "at most once" rule
   as a unique constraint on the pair.
-- The Better Auth tables (`user`, `session`, `account`, `verification`) keep
+- The Better Auth tables (`member`, `session`, `account`, `verification`) keep
   the plain text ids the auth library generates.
 
 ## Consequences

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import supertest from 'supertest';
 import { it, expect } from 'vitest';
 import { z } from 'zod';
@@ -9,6 +10,7 @@ import { TaskWire } from '../../shared/tasks.js';
 import { buildApp } from '../http/app.js';
 import { createAuth } from './auth.js';
 import { createMigratedTestDb } from './pglite.testing.js';
+import { member } from './schema.js';
 import { createTaskRepo } from './task-repo.js';
 
 it('stores sessions in Postgres and isolates two users across requests', async () => {
@@ -34,6 +36,12 @@ it('stores sessions in Postgres and isolates two users across requests', async (
         .set('origin', origin)
         .send({ name, email: name + '@example.org', password: 'long-password' })
         .expect(200);
+      const [identity] = await db.db
+        .select({ id: member.id, name: member.name })
+        .from(member)
+        .where(eq(member.name, name));
+      expect(identity).toBeDefined();
+      await agent.get('/trpc/session').expect(200, { result: { data: identity } });
       const url = '/trpc/tasks.list?input=%7B%7D';
       await agent.get(url).expect(200, { result: { data: [] } });
       if (firstId !== undefined) {

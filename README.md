@@ -40,8 +40,9 @@ For an existing database, run `npm run env:init`, set `DATABASE_URL` and run
   `APP_ORIGIN` is the public browser origin. `API_ORIGIN` is the trusted API origin
   used by SSR and the proxy. Keep the two settings in sync with any port changes.
   A production host must also forward `/trpc` and `/api/auth` to the API.
-- Better Auth handles email and password sessions. The server gets the task owner
-  from the session. Each user can read and change only their own tasks.
+- Better Auth stores each identity in `member`. The session's `user.id` is the
+  member ID. Each member can read and change only their own tasks.
+  [ADR-0008](docs/adr/0008-member-identity.md) covers upgrading existing databases.
 
 ### React effects
 
@@ -81,7 +82,7 @@ reviewed data migration if those tasks should be visible. The health probe remai
 | `POST /tasks`                | `tasks.create`     | `{ title }`                                                            |
 | `POST /tasks/:id/transition` | `tasks.transition` | `{ id, to }`                                                           |
 
-For a trusted local MCP client, set `MCP_USER_ID` to a Better Auth user ID
+For a trusted local MCP client, set `MCP_USER_ID` to a member ID
 and use `npm run --silent mcp` as the stdio command. The only tool is
 `list_tasks`. It calls the same task service as tRPC. Keep this process local.
 It trusts its operator to select the account.

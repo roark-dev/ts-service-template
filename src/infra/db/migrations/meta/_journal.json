@@ -22,6 +22,13 @@
       "when": 1797544419540,
       "tag": "0002_prefixed_task_ids",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797632946947,
+      "tag": "0003_member_identity",
+      "breakpoints": true
     }
   ]
 }
