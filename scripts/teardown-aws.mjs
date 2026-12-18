@@ -73,7 +73,7 @@ export function teardown(
       stacks.length !== 1 ||
       id !== expected.id ||
       stack.CreationTime !== expected.created ||
-      stack.LastUpdatedTime ||
+      stack.LastUpdatedTime !== expected.updated ||
       stack.ParentId ||
       (saved.disposable &&
         !stack.Tags?.some((tag) => tag.Key === 'Disposable' && tag.Value === 'true')) ||
@@ -83,7 +83,10 @@ export function teardown(
       !stack.Tags?.some((tag) => tag.Key === 'Deployment' && tag.Value === target)
     )
       throw Error('Ownership mismatch for ' + name);
-    if (stack.EnableTerminationProtection || stack.StackStatus !== 'CREATE_COMPLETE')
+    if (
+      stack.EnableTerminationProtection ||
+      stack.StackStatus !== (expected.updated ? 'UPDATE_COMPLETE' : 'CREATE_COMPLETE')
+    )
       throw Error('Review stack status and termination protection for ' + name);
     const cf = (action) => aws('cloudformation', action, '--stack-name', id);
     const body = cf('get-template').TemplateBody;

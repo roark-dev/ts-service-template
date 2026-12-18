@@ -7,7 +7,7 @@ import { readEnv } from './src/env.ts';
 
 export default defineConfig(({ mode }) => {
   const { API_ORIGIN, ...client } = readEnv(loadEnv(mode, '..', ''));
-  const proxy = { '/trpc': API_ORIGIN, '/api/auth': API_ORIGIN };
+  const proxy = { '/trpc': API_ORIGIN, '/api': API_ORIGIN };
   return {
     envDir: '..',
     ssr: { noExternal: true },
