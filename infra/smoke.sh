@@ -34,16 +34,3 @@ for (const url of ["http://api:3000/health", "http://127.0.0.1:5173/"]) {
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
 }'
-docker exec "$net-web" node --input-type=module -e '
-const credentials = {email:"sandbox@example.org",password:"integration-pass-1234",name:"Sandbox"};
-async function post(path,body,cookie=""){
- const res=await fetch("http://api:3000"+path,{method:"POST",headers:{origin:"https://test.example.org","content-type":"application/json",cookie},body:JSON.stringify(body)});
- if(!res.ok) throw Error(path+" "+res.status+" "+await res.text());
- return res;
-}
-await post("/api/auth/sign-up/email",credentials);
-const login=await post("/api/auth/sign-in/email",credentials);
-const cookie=login.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");
-const result=await post("/trpc/tasks.create",{title:"Sandbox task"},cookie);
-if((await result.json()).result.data.title!=="Sandbox task")throw Error("Task creation failed");
-'

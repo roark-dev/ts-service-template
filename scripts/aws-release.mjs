@@ -149,9 +149,10 @@ function publish({ c, aws, out, image, saved }) {
   return out.Repository + '@' + digest;
 }
 
-export function hostCommand({ c, out, saved }, image) {
+export function hostCommand({ c, out, saved }, image, releaseId = randomUUID()) {
   const env = {
     DOMAIN: c.domain,
+    RELEASE_ID: releaseId,
     WWW: String(c.www),
     IMAGE: image,
     DB_HOST: out.DBHost,
@@ -170,20 +171,24 @@ export function hostCommand({ c, out, saved }, image) {
 
 async function rollout(ctx, image) {
   const { aws, out, log } = ctx;
-  const id = aws(
-    'ssm',
-    'send-command',
-    '--instance-ids',
-    out.Instance,
-    '--document-name',
-    'AWS-RunShellScript',
-    '--parameters',
-    JSON.stringify({ commands: [hostCommand(ctx, image)], executionTimeout: ['1200'] }),
-  ).Command.CommandId;
+  const releaseId = randomUUID();
+  let confirmed = false;
+  const send = (command) =>
+    aws(
+      'ssm',
+      'send-command',
+      '--instance-ids',
+      out.Instance,
+      '--document-name',
+      'AWS-RunShellScript',
+      '--parameters',
+      JSON.stringify({ commands: [command], executionTimeout: ['1200'] }),
+    ).Command.CommandId;
+  const id = send(hostCommand(ctx, image, releaseId));
   log('SSM release command', id);
   await until(
     'host release',
-    () => {
+    async () => {
       const status = aws(
         'ssm',
         'list-command-invocations',
@@ -192,8 +197,12 @@ async function rollout(ctx, image) {
         '--instance-id',
         out.Instance,
       ).CommandInvocations[0]?.Status;
+      if (status === 'InProgress' && !confirmed && (await verified(ctx.c, releaseId))) {
+        log('Confirming public HTTPS', send('touch /opt/service/verified-' + releaseId));
+        confirmed = true;
+      }
       if (!status || ['Pending', 'InProgress', 'Delayed'].includes(status)) return false;
-      if (status !== 'Success')
+      if (status !== 'Success' || !confirmed)
         throw Error(
           'SSM release ' + id + ' ' + status + '. Inspect the invocation before retrying.',
         );
@@ -254,33 +263,33 @@ export async function release(ctx) {
   if (aws('sts', 'get-caller-identity').Account !== c.account) throw Error('AWS account changed');
   await rollout(ctx, image);
   const url = 'https://' + c.domain;
-  await until(
-    'public HTTPS',
-    async () => {
-      try {
-        if (!(await request(url + '/health')).ok) return false;
-        const page = await globalThis.fetch(url, { signal: globalThis.AbortSignal.timeout(8000) });
-        if (
-          !page.ok ||
-          new globalThis.URL(page.url).origin !== url ||
-          !(await page.text()).includes('<html')
-        )
-          return false;
-        if (
-          c.www &&
-          (await request('https://www.' + c.domain + '/health')).headers.get('location') !==
-            url + '/health'
-        )
-          return false;
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    36,
-  );
   saved.previousImage = saved.image;
   saved.image = image;
   persist();
   log('Verified', url, image, 'bucket', out.BucketName);
+}
+
+export async function verified(c, releaseId) {
+  const url = 'https://' + c.domain;
+  try {
+    const health = await request(url + '/health');
+    if (!health.ok || health.headers.get('x-service-release') !== releaseId) return false;
+    const page = await globalThis.fetch(url, { signal: globalThis.AbortSignal.timeout(8000) });
+    if (
+      !page.ok ||
+      page.headers.get('x-service-release') !== releaseId ||
+      new globalThis.URL(page.url).origin !== url ||
+      !(await page.text()).includes('<html')
+    )
+      return false;
+    if (
+      c.www &&
+      (await request('https://www.' + c.domain + '/health')).headers.get('location') !==
+        url + '/health'
+    )
+      return false;
+    return true;
+  } catch {
+    return false;
+  }
 }

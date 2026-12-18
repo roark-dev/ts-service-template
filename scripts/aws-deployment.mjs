@@ -12,7 +12,7 @@ export function createDeployment({ account, region, project, stage }) {
 }
 
 // The caller must supply the ARN returned by CreateStack, never one discovered by name.
-export function recordStack(manifest, layer, createdId, stack, rows) {
+export function recordStack(manifest, layer, createdId, stack, rows, updated) {
   if (manifest.stacks[layer]) throw Error('Refusing to overwrite a recorded stack');
   const [account, region] = manifest.target.split('/');
   const name = manifest.prefix + '-' + layer;
@@ -22,18 +22,19 @@ export function recordStack(manifest, layer, createdId, stack, rows) {
     ) ||
     stack.StackId !== createdId ||
     stack.StackName !== name ||
-    stack.StackStatus !== 'CREATE_COMPLETE' ||
+    stack.StackStatus !== (updated ? 'UPDATE_COMPLETE' : 'CREATE_COMPLETE') ||
     !stack.Tags?.some((t) => t.Key === 'Deployment' && t.Value === manifest.target) ||
     !stack.Tags?.some((t) => t.Key === 'DeploymentPrefix' && t.Value === manifest.prefix) ||
     !stack.CreationTime ||
-    stack.LastUpdatedTime ||
+    stack.LastUpdatedTime !== updated ||
     stack.ParentId
   )
-    throw Error('Expected a newly created deployment stack');
+    throw Error('Expected a newly created or approved deployment stack');
   manifest.stacks[layer] = {
     id: createdId,
     created: stack.CreationTime,
     resources: inventory(rows),
+    ...(updated ? { updated } : {}),
   };
 }
 

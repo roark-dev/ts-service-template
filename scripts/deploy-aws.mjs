@@ -6,18 +6,28 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { cli } from './aws-cli.mjs';
 import { createDeployment, dataResources, recordStack } from './aws-deployment.mjs';
 import { release } from './aws-release.mjs';
+import { updateStack } from './aws-update.mjs';
 
 const log = (...parts) => process.stdout.write(parts.join(' ') + '\n');
 const layers = ['core', 'storage', 'access'];
 export function configure(argv) {
   const options = Object.fromEntries(
-    ['profile', 'account', 'domain', 'project', 'stage', 'region', 'manifest', 'backup-days'].map(
-      (k) => [k, { type: 'string' }],
-    ),
+    [
+      'profile',
+      'account',
+      'domain',
+      'project',
+      'stage',
+      'region',
+      'manifest',
+      'backup-days',
+      'update',
+      'approve',
+    ].map((k) => [k, { type: 'string' }]),
   );
   for (const name of ['disposable', 'plan', 'yes', 'www']) options[name] = { type: 'boolean' };
   const { values: v } = parseArgs({ args: argv, options });
@@ -63,6 +73,11 @@ export function configure(argv) {
     days,
     www: v.www ?? false,
   };
+  if (
+    (v.update !== undefined && (!layers.includes(v.update) || v.plan)) ||
+    (v.approve !== undefined && (!v.update || !v.approve))
+  )
+    throw Error('Use --update core, storage or access, optionally with --approve ARN');
   createDeployment(config);
   if (
     project.endsWith('-') ||
@@ -161,9 +176,9 @@ export function provision(c, saved, aws, persist) {
       id,
     ).StackResourceSummaries;
     const checked = { ...saved, stacks: {} };
-    recordStack(checked, layer, id, stack, rows);
+    recordStack(checked, layer, id, stack, rows, existing?.updated);
     if (layer === 'core') checked.stacks.core.data = dataResources(rows, aws);
-    if (existing && JSON.stringify(existing) !== JSON.stringify(checked.stacks[layer]))
+    if (existing && !isDeepStrictEqual(existing, checked.stacks[layer]))
       throw Error('Inventory changed ' + name);
     if (!existing) {
       saved.stacks[layer] = checked.stacks[layer];
@@ -173,6 +188,27 @@ export function provision(c, saved, aws, persist) {
     for (const { OutputKey, OutputValue } of stack.Outputs ?? []) outputs[OutputKey] = OutputValue;
   }
   return outputs;
+}
+
+export function checkTarget(saved, aws) {
+  const owned = new Set([
+    ...Object.values(saved.stacks).map((s) => s.id),
+    ...Object.values(saved.pending ?? {}),
+  ]);
+  const stacks = aws(
+    'cloudformation',
+    'describe-stacks',
+    '--query',
+    'Stacks[].{StackId:StackId,Tags:Tags}',
+  );
+  if (
+    stacks.some(
+      (s) =>
+        s.Tags?.some((t) => t.Key === 'Deployment' && t.Value === saved.target) &&
+        !owned.has(s.StackId),
+    )
+  )
+    throw Error('Deployment already exists. Restore the original manifest before continuing.');
 }
 
 async function main() {
@@ -192,6 +228,7 @@ async function main() {
   }
   saved.tags.Disposable = String(c.disposable);
   const engine = preflight(c, aws);
+  checkTarget(saved, aws);
   saved.engine ??= engine;
   log(target, saved.prefix, c.domain, 'PostgreSQL', saved.engine, 'backup days', c.days);
   log('Manifest', c.manifest);
@@ -204,6 +241,14 @@ async function main() {
     log(
       'Disposable test. Purge deletes the database, secrets and images without a recovery snapshot.',
     );
+  const write = (path) =>
+    writeFileSync(path, JSON.stringify(saved, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+  function persist() {
+    const tmp = c.manifest + '.' + randomUUID();
+    write(tmp);
+    renameSync(tmp, c.manifest);
+  }
+  if (c.update) return updateStack(c, saved, aws, persist, log, template(c.update, c.disposable));
   if (c.plan) return;
   execFileSync('session-manager-plugin', ['--version']);
   execFileSync('docker', ['info'], { stdio: 'ignore' });
@@ -226,14 +271,8 @@ async function main() {
   );
   execFileSync('bash', ['infra/smoke.sh', image], { stdio: 'inherit' });
   mkdirSync(dirname(c.manifest), { recursive: true, mode: 0o700 });
-  const write = (path) =>
-    writeFileSync(path, JSON.stringify(saved, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
   if (fresh) write(c.manifest);
-  function persist() {
-    const tmp = c.manifest + '.' + randomUUID();
-    write(tmp);
-    renameSync(tmp, c.manifest);
-  }
+  checkTarget(saved, aws);
   const out = provision(c, saved, aws, persist);
   log('Cloudflare DNS only, Auto TTL. Add A', c.domain, '→', out.PublicIP);
   if (c.www) log('CNAME www.' + c.domain, '→', c.domain);

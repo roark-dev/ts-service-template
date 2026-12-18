@@ -26,7 +26,7 @@ npm run deploy:aws -- "${deploy[@]}" --plan
 npm run deploy:aws -- "${deploy[@]}"
 ```
 
-The plan reads caller identity and regional PostgreSQL options. It cannot guarantee every permission or quota. A fresh plan generates an illustrative suffix without storing it. The deployment prompts for the account number, builds and tests a production image with disposable local PostgreSQL 18, then saves the actual prefix and stack IDs privately. Charges start with provisioning. Keep the manifest outside Git, back it up securely and never edit it to adopt existing stacks. Use one operator at a time.
+The plan reads caller identity, regional PostgreSQL options and regional CloudFormation stack tags. If a stack with this deployment target is missing from the local inventory, restore the original manifest before retrying. This check does not serialize simultaneous first deployments. It cannot guarantee every permission or quota. A fresh plan generates an illustrative suffix without storing it. The deployment prompts for the account number, builds and tests a production image with disposable local PostgreSQL 18, then saves the actual prefix and stack IDs privately. Charges start with provisioning. Keep the manifest outside Git, back it up securely and never edit it to adopt existing stacks. Use one operator at a time.
 
 **Disposable mode is destructive.** Only stage `test` accepts it. It disables RDS deletion protection, uses one day of backups and configures CloudFormation to delete the database without a final snapshot, empty the private image repository and delete the secrets on stack deletion. These settings apply even if stacks are deleted outside the script. Keep unrelated data out of all deployment resources.
 
@@ -36,7 +36,7 @@ The plan reads caller identity and regional PostgreSQL options. It cannot guaran
 | [Storage](../infra/storage.json) | Private encrypted S3 bucket with public access blocked and a policy denying insecure transport                                                                                                                                            |
 | [Access](../infra/access.json)   | Host access to three deployment secrets and objects under app/ in that bucket                                                                                                                                                             |
 
-The runner uses the host as a temporary [SSM tunnel](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html) to initialize API and migration roles over verified TLS. The master secret stays with the provisioning identity. The API and migration processes share an EC2 trust boundary. Only HTTP and HTTPS are open publicly. There is no NAT gateway, queue or Lambda.
+The runner uses the host as a temporary [SSM tunnel](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html) to initialize API and migration roles over verified TLS. The master secret stays with the provisioning identity. The host retrieves deployment secrets and probes S3. The API and web containers use a private Docker bridge per release with IMDSv2 required and a response hop limit of one. The API receives its own database URL and auth secret. FILE_BUCKET identifies the bucket only. A fork that needs direct AWS calls must provide separate scoped workload credentials. Only HTTP and HTTPS are open publicly. There is no NAT gateway, queue or Lambda.
 
 ## Connect Cloudflare manually
 
@@ -50,7 +50,7 @@ When the command prints the Elastic IP, add the appropriate records in [Cloudfla
 
 The command waits about ten minutes for local DNS resolution to show just that IPv4 address and no IPv6 answer. Check authoritative DNS independently. On timeout, rerun the same command after propagation. Existing infrastructure continues to incur charges.
 
-The [host release](../infra/host.sh) pulls by digest, tests S3 write/read/delete with a temporary object, migrates before replacing containers and checks API table access. Caddy obtains TLS certificates and routes the web and API on one origin. The runner verifies public HTTPS, /health and the optional www redirect. Brief outages are possible on a single host. Record the URL, image digest, elapsed time and any manual repairs.
+The [host release](../infra/host.sh) pulls by digest, tests S3 write/read/delete with a temporary object, runs migrations while the previous release serves traffic and checks API database connectivity. Caddy obtains TLS certificates and routes the web and API on one origin. The runner verifies public HTTPS, /health and the optional www redirect. Both versions must fit on the host during cutover. Check peak memory during the rehearsal. Record the URL, image digest, elapsed time and any manual repairs.
 
 ## Verify and repeat
 
@@ -58,6 +58,25 @@ The [host release](../infra/host.sh) pulls by digest, tests S3 write/read/delete
 2. Confirm the bucket is private. If testing a separate object, record its checksum and remove only that object after the second release.
 3. Make a visible text change on the test checkout. Repeat the same deploy command. Verify the new page and digest, existing login and task, unchanged IP, bucket, host, database and stack IDs. No further DNS changes should be needed.
 4. A repeat release reuses existing infrastructure. It does not update CloudFormation templates. For a failed migration inspect the logged SSM command ID, fix the problem and rerun. To restore compatible code, redeploy the previous revision. There is no automatic schema rollback.
+
+### Release and recovery
+
+Use backward-compatible migrations. Add new columns first, switch readers and writers in a later release, then remove obsolete columns only once the rollback version no longer uses them. Avoid long table locks.
+
+The host starts the inactive API and SSR pair after migrations finish. Each pair has its own Docker network and local ports (blue 3000/5173, green 3001/5174). Caddy proxies `/api`, `/trpc`, their subpaths and `/health` to the API. All other paths go to SSR. The CLI checks the public health response and HTML for the new release ID before sending a second SSM command to confirm. Keep the CLI running. Without confirmation within four minutes of switching, the host restores the previous Caddy configuration or removes the unverified first deployment. After confirmation it allows 15 seconds for requests to finish, then stops the old web and API containers with a 30-second timeout each.
+
+If rollback itself fails, inspect the SSM invocation, both container pairs and `/opt/service/edge/Caddyfile` before retrying. A host failure can interrupt both versions. Keep authentication and example task checks in application tests. The deployment requires only migrations, database connectivity, API health and rendered HTML.
+
+### Review an infrastructure change
+
+Normal releases leave the templates alone. For an existing deployment, edit one template and create a CloudFormation change set for that layer (`core`, `storage` or `access`). The first command records the proposed change set ARN. Read the changes and inspect the template before approving the exact ARN.
+
+```bash
+npm run deploy:aws -- "${deploy[@]}" --update access
+npm run deploy:aws -- "${deploy[@]}" --update access --approve "$reviewed_arn"
+```
+
+Updates reuse existing parameters and permit only in-place modifications. They can still interrupt service. The CLI refuses additions, removals and possible replacements. It checks the original physical inventory before and after execution and saves the approved update timestamp. If execution is interrupted, inspect stack events and verify ownership before proceeding. Keep the manifest backed up.
 
 ## Teardown and independent audit
 

@@ -186,3 +186,91 @@ await test('host rollout passes only validated settings to bash', async () => {
   assert.match(command, /export DOMAIN=test.example.org/);
   assert.throws(() => hostCommand(ctx, 'invalid; echo'));
 });
+
+await test('host keeps blue serving until green passes both readiness and external verification', async () => {
+  const { execFileSync } = await import('node:child_process');
+  execFileSync('bash', ['infra/test-rollout.sh']);
+});
+
+await test('healthy responses from a stale slot never confirm a release', async (t) => {
+  const { verified } = await import('./aws-release.mjs');
+  let revision = 'old';
+  t.mock.method(globalThis, 'fetch', async (url) => ({
+    url,
+    ok: true,
+    headers: new globalThis.Headers({ 'x-service-release': revision }),
+    text: async () => '<html>',
+  }));
+  assert.equal(await verified(config, 'new'), false);
+  revision = 'new';
+  assert.equal(await verified(config, 'new'), true);
+});
+
+await test('missing local manifest cannot silently duplicate a deployment', async () => {
+  const { checkTarget } = await import('./deploy-aws.mjs');
+  const saved = createDeployment(config);
+  const aws = () => [{ StackId: 'existing', Tags: [{ Key: 'Deployment', Value: saved.target }] }];
+  assert.throws(() => checkTarget(saved, aws), /manifest/);
+  saved.pending = { core: 'existing' };
+  checkTarget(saved, aws);
+});
+await test('reviewed in-place updates pin the stack, change set and updated inventory', async () => {
+  const { updateStack } = await import('./aws-update.mjs');
+  const saved = createDeployment(config);
+  const name = saved.prefix + '-storage';
+  const id = 'arn:aws:cloudformation:us-east-1:123456789012:stack/' + name + '/original';
+  const stack = {
+    StackId: id,
+    StackName: name,
+    StackStatus: 'CREATE_COMPLETE',
+    CreationTime: 'now',
+    Tags: Object.entries(saved.tags).map(([Key, Value]) => ({ Key, Value })),
+    Parameters: [{ ParameterKey: 'Prefix' }],
+  };
+  const rows = [
+    { LogicalResourceId: 'Bucket', ResourceType: 'AWS::S3::Bucket', PhysicalResourceId: 'owned' },
+  ];
+  const { recordStack } = await import('./aws-deployment.mjs');
+  recordStack(saved, 'storage', id, stack, rows);
+  const change = { Action: 'Modify', Replacement: 'False', LogicalResourceId: 'Bucket' };
+  const plan = {
+    StackId: id,
+    ChangeSetId: 'reviewed',
+    ExecutionStatus: 'AVAILABLE',
+    Status: 'CREATE_COMPLETE',
+    Changes: [{ ResourceChange: change }],
+  };
+  let executed = 0;
+  function aws(service, action) {
+    if (action === 'describe-stacks') return { Stacks: [stack] };
+    if (action === 'list-stack-resources') return { StackResourceSummaries: rows };
+    if (action === 'create-change-set') return { Id: 'reviewed' };
+    if (action === 'describe-change-set') return plan;
+    if (action === 'execute-change-set') {
+      executed++;
+      plan.ExecutionStatus = 'EXECUTE_COMPLETE';
+      stack.StackStatus = 'UPDATE_COMPLETE';
+      stack.LastUpdatedTime = 'later';
+      stack.ChangeSetId = 'reviewed';
+    } else if (action !== 'wait') throw Error(action);
+    return {};
+  }
+  const run = (approve) =>
+    updateStack(
+      { update: 'storage', approve },
+      saved,
+      aws,
+      () => undefined,
+      () => undefined,
+      template('storage', false),
+    );
+  run();
+  assert.throws(() => run('other'));
+  change.Replacement = 'Conditional';
+  assert.throws(() => run('reviewed'));
+  assert.equal(executed, 0);
+  change.Replacement = 'False';
+  run('reviewed');
+  assert.equal(executed, 1);
+  assert.equal(saved.stacks.storage.updated, 'later');
+});
