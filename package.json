@@ -8,6 +8,10 @@
     "node": ">=22.22.2 <23"
   },
   "scripts": {
+    "rehearse:aws": "bash scripts/rehearse-aws.sh",
+    "deploy:aws": "node scripts/deploy-aws.mjs",
+    "teardown:aws": "node scripts/teardown-aws.mjs",
+    "test:aws:offline": "node --test scripts/*aws.test.mjs",
     "prepare": "test -d .git && git config core.hooksPath .githooks || true",
     "build": "npm run build:api && npm run build:web",
     "typecheck": "tsc -b web",

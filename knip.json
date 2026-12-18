@@ -21,6 +21,8 @@
   // resolve to the devDependency — so it must stay ignored to avoid a false
   // "unused dependency" report. It is NOT runtime-reachable in prod.
   "ignoreDependencies": ["pino-pretty"],
+  // Session Manager is an AWS CLI system plugin checked before provisioning.
+  "ignoreBinaries": ["session-manager-plugin"],
   // src/oxlint-guardrails.test.ts passes `-c .oxlintrc.json` to the oxlint
   // CLI; knip parses the argument as an import specifier and can't resolve it.
   "ignoreUnresolved": [".oxlintrc.json"],
