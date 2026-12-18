@@ -236,6 +236,34 @@ describe('createAgentRuntimeFromConfig', () => {
     expect(agent).not.toBeNull();
     expect(lines).toEqual([]);
   });
+
+  /** The JSON body of the first request the configured runtime sends OpenRouter. */
+  async function firstRequestBody(model: string): Promise<unknown> {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    const agent = createAgentRuntimeFromConfig(
+      { apiKey: 'sk-or-explicit', model },
+      { logger: silent, tasksFor },
+    );
+    if (agent === null) throw new Error('expected a runtime');
+    await collect(await agent.run(turn()));
+    const body = fetchSpy.mock.calls[0]?.[1]?.body;
+    if (typeof body !== 'string') throw new Error('expected a JSON request body');
+    return JSON.parse(body);
+  }
+
+  it('asks OpenRouter to cache the prompt of an Anthropic model', async () => {
+    const body = await firstRequestBody('anthropic/claude-opus-5.5');
+    expect(body).toMatchObject({
+      model: 'anthropic/claude-opus-5.5',
+      cache_control: { type: 'ephemeral' },
+    });
+  });
+
+  it('sends no cache setting for other models, which cache on their own', async () => {
+    const body = await firstRequestBody('openai/gpt-6-sol');
+    expect(body).toMatchObject({ model: 'openai/gpt-6-sol' });
+    expect(body).not.toHaveProperty('cache_control');
+  });
 });
 
 describe('tools', () => {

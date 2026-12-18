@@ -159,5 +159,14 @@ export function createAgentRuntimeFromConfig(
     deps.logger.warn('OPENROUTER_API_KEY is not set: the agent is off and its route answers 503');
     return null;
   }
-  return createAgentRuntime({ ...deps, model: openRouterModel(llm) });
+  return createAgentRuntime({
+    ...deps,
+    model: openRouterModel(llm),
+    // Anthropic caches only on request: this sends OpenRouter's top-level
+    // `cache_control`, which caches the prompt up to its last block (5 min).
+    // Other providers cache on their own, so they get nothing extra.
+    ...(llm.model.startsWith('anthropic/')
+      ? { providerOptions: { openrouter: { cacheControl: { type: 'ephemeral' } } } }
+      : {}),
+  });
 }
