@@ -222,7 +222,7 @@ dependencies for everything the API, worker or MCP process imports.
 - Git hooks (auto-wired on install): pre-commit formats and lints staged files.
   Pre-push runs `check:fast`. The commit-msg hook
   enforces conventional commits. CI (`.github/workflows/ci.yml`) is the real
-  gate — static + unit (`check`, split across runners), e2e (build +
+  gate — static + unit (`check`, split across four runners), e2e (build +
   Playwright), docker (the shipped image), and commitlint; require them all in
   branch protection.
 - ADRs in `docs/adr/`; the PR template encodes "the PR body is the durable
