@@ -1,6 +1,8 @@
 # Test the template on AWS
 
-This is a sandbox runbook for the first live rehearsal. Run `npm run test:aws:offline` to check deployment and teardown safeguards with fake AWS clients. These tests need no AWS credentials and run separately from `npm test` on pull requests that change deployment scripts or infrastructure. Verify a complete deploy, repeat release and purge before using them for a real workload. No deployment runs on push.
+This is a sandbox runbook for the first live rehearsal. Verify a complete deploy, repeat release and purge before using the template for a real workload.
+
+Run `npm run test:aws:offline` manually to check deployment and teardown safeguards with fake AWS clients. These tests need no AWS credentials. CI runs neither the offline AWS suite nor the AWS deployment or teardown commands.
 
 ## Before spending
 
