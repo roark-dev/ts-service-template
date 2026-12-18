@@ -25,11 +25,20 @@ const restrictedPropertiesBase = [
 // in every block that sets that rule (see the flat-config trap above). SQL
 // clients and the ORM are importable only inside db/ modules (src/**/db/**),
 // the layer under the 100% per-file coverage threshold in vitest.config.ts —
-// so a SQL query can never exist outside the coverage-gated layer.
+// so a SQL query can never exist outside the coverage-gated layer. Mastra's
+// Postgres store (@mastra/pg) counts as a SQL client.
 // (Line comments on purpose: the glob contains `*/`, which ends a block comment.)
 const restrictedSqlImportPatternsBase = [
   {
-    group: ['pg', 'pg/*', 'pg-*', 'drizzle-orm', 'drizzle-orm/*', '@electric-sql/pglite*'],
+    group: [
+      'pg',
+      'pg/*',
+      'pg-*',
+      'drizzle-orm',
+      'drizzle-orm/*',
+      '@electric-sql/pglite*',
+      '@mastra/pg',
+    ],
     message: 'SQL lives only in db/ modules (src/**/db/**), the coverage-thresholded query layer.',
   },
 ];
@@ -105,6 +114,33 @@ const restrictedTestingImportPatternBase = [
     regex: String.raw`\.testing\.js$`,
     message:
       'Test-support modules (*.testing.ts) are for tests only; production code must not import them (they carry dev-only test deps like pglite).',
+  },
+];
+
+// Baseline for the Mastra confinement ban: Mastra is imported only by the
+// agent module (src/infra/agent/**), so the agent can move to its own server
+// without unpicking framework calls from the rest of the codebase. The one
+// exception, @mastra/pg, is a SQL client and is confined to db/ by the SQL
+// baseline instead. Repeat in every block that sets `no-restricted-imports`
+// for production files outside the agent module (flat-config trap above).
+const restrictedMastraImportPatternBase = [
+  {
+    group: ['@mastra/*', '!@mastra/pg'],
+    message:
+      'Mastra is imported only in the agent module (src/infra/agent/**) so the agent stays movable to its own server. Go through its entry file, src/infra/agent/index.ts (the AgentRuntime seam).',
+  },
+];
+
+// Baseline for the agent-seam ban: outside the agent module, its entry file
+// src/infra/agent/index.ts is the only importable file. That file IS the seam
+// (AgentRuntime), and extraction swaps what sits behind it. Repeat in every
+// block that sets `no-restricted-imports` for production files outside the
+// agent module (flat-config trap above).
+const restrictedAgentInternalsPatternBase = [
+  {
+    group: ['**/agent/**', '!**/agent/index.js'],
+    message:
+      'Import the agent only through its entry file, src/infra/agent/index.ts (the AgentRuntime seam), never its internals.',
   },
 ];
 
@@ -504,7 +540,12 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
-          patterns: [...restrictedSqlImportPatternsBase, ...restrictedTestingImportPatternBase],
+          patterns: [
+            ...restrictedSqlImportPatternsBase,
+            ...restrictedTestingImportPatternBase,
+            ...restrictedMastraImportPatternBase,
+            ...restrictedAgentInternalsPatternBase,
+          ],
         },
       ],
     },
@@ -528,10 +569,56 @@ export default tseslint.config(
           patterns: [
             ...restrictedSqlImportPatternsBase,
             ...restrictedTestingImportPatternBase,
+            ...restrictedMastraImportPatternBase,
+            ...restrictedAgentInternalsPatternBase,
             {
               group: ['**/api/**', '**/worker/**', '**/mcp/**'],
               message:
                 'infra/ must not import the entrypoint shells (api/, worker/) — they are the rightmost layer (ADR-0002).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // The agent module: the one home of Mastra imports, and blind to the API
+  // around it (no entrypoints, no infra/http, no express, Better Auth, tRPC or
+  // node:http), so it can move to its own server behind its AgentRuntime
+  // seam. No infra/db either: the agent's own storage is injected, and app
+  // data comes through app/ use cases. Comes after the infra/ block, so it is
+  // the last no-restricted-imports match for these files and re-spreads every
+  // baseline except the two agent bans (ADR-0007).
+  {
+    files: ['src/infra/agent/**/*.ts'],
+    ignores: ['**/*.test.ts', '**/*.spec.ts', '**/*.testing.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...restrictedSqlImportPatternsBase,
+            ...restrictedTestingImportPatternBase,
+            {
+              group: [
+                '**/api/**',
+                '**/worker/**',
+                '**/mcp/**',
+                '**/http/**',
+                'express',
+                'express/*',
+                'better-auth',
+                'better-auth/*',
+                '@trpc/*',
+                'node:http',
+                'http',
+              ],
+              message:
+                'The agent module knows nothing about the API that hosts it, so it can move to its own server. The API calls AgentRuntime with plain data, not the other way round.',
+            },
+            {
+              group: ['**/db/**'],
+              message:
+                'The agent reaches app data through app/ use cases, and gets its own storage injected; it never imports db/ modules.',
             },
           ],
         },
@@ -550,6 +637,8 @@ export default tseslint.config(
         {
           patterns: [
             ...restrictedTestingImportPatternBase,
+            ...restrictedMastraImportPatternBase,
+            ...restrictedAgentInternalsPatternBase,
             {
               group: ['**/api/**', '**/worker/**', '**/mcp/**'],
               message:
@@ -561,10 +650,13 @@ export default tseslint.config(
     },
   },
   // Every table has created_at (src/infra/db/AGENTS.md). pgTable is
-  // importable only in db/ modules, so the rule runs there. Probe:
-  // src/eslint-guardrails.test.ts "tables have created_at".
+  // importable only in db/ modules, so the rule runs there. Tests are left
+  // out: a test may describe a table we do not own (Mastra's, in
+  // agent-store.test.ts) to query it. Probe: src/eslint-guardrails.test.ts
+  // "tables have created_at".
   {
     files: ['src/**/db/**/*.ts'],
+    ignores: ['**/*.test.ts', '**/*.spec.ts'],
     plugins: { db: dbPlugin },
     rules: { 'db/created-at': 'error' },
   },
@@ -581,6 +673,8 @@ export default tseslint.config(
           patterns: [
             ...restrictedSqlImportPatternsBase,
             ...restrictedTestingImportPatternBase,
+            ...restrictedMastraImportPatternBase,
+            ...restrictedAgentInternalsPatternBase,
             {
               group: ['**/app/**', '**/infra/**', '**/api/**', '**/worker/**', '**/mcp/**'],
               message:
@@ -602,6 +696,8 @@ export default tseslint.config(
         {
           patterns: [
             ...restrictedTestingImportPatternBase,
+            ...restrictedMastraImportPatternBase,
+            ...restrictedAgentInternalsPatternBase,
             {
               group: ['**/app/**', '**/infra/**', '**/api/**', '**/worker/**', '**/mcp/**'],
               message:
@@ -625,6 +721,8 @@ export default tseslint.config(
           patterns: [
             ...restrictedSqlImportPatternsBase,
             ...restrictedTestingImportPatternBase,
+            ...restrictedMastraImportPatternBase,
+            ...restrictedAgentInternalsPatternBase,
             {
               group: ['**/infra/**', '**/api/**', '**/worker/**', '**/mcp/**'],
               message:

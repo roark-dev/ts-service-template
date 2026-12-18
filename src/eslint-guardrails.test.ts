@@ -26,6 +26,7 @@ const SHARED_PROBES = path.join(ROOT, 'src', 'shared', '__lint-probes__');
 const SHARED_DB_PROBES = path.join(ROOT, 'src', 'shared', 'db', '__lint-probes__');
 const INFRA_PROBES = path.join(ROOT, 'src', 'infra', '__lint-probes__');
 const DB_PROBES = path.join(ROOT, 'src', 'infra', 'db', '__lint-probes__');
+const AGENT_PROBES = path.join(ROOT, 'src', 'infra', 'agent', '__lint-probes__');
 const PROBE_DIRS = [
   SRC_PROBES,
   DOMAIN_PROBES,
@@ -34,9 +35,114 @@ const PROBE_DIRS = [
   SHARED_DB_PROBES,
   INFRA_PROBES,
   DB_PROBES,
+  AGENT_PROBES,
 ];
 
 const probeFiles: Record<string, string> = {
+  // The agent module cannot see the API that hosts it (the entrypoints,
+  // infra/http, express, Better Auth, tRPC, node:http) nor db/ (app data comes
+  // through app/ use cases; its own store is injected), so it can move to its
+  // own server; the SQL baseline (pg, @mastra/pg) still holds there. One
+  // violation per line 1-12.
+  [path.join(AGENT_PROBES, 'escape.ts')]: [
+    "import '../../../api/index.js';",
+    "import '../../../worker/index.js';",
+    "import '../../../mcp/index.js';",
+    "import { buildApp } from '../../http/app.js';",
+    "import express from 'express';",
+    "import { betterAuth } from 'better-auth';",
+    "import { initTRPC } from '@trpc/server';",
+    "import { createServer } from 'node:http';",
+    "import { createAgentStore } from '../../db/agent-store.js';",
+    "import { tasks } from '../../db/schema.js';",
+    "import pg from 'pg';",
+    "import { PostgresStore } from '@mastra/pg';",
+    'export const used = {',
+    '  buildApp, express, betterAuth, initTRPC, createServer,',
+    '  createAgentStore, tasks, pg, PostgresStore,',
+    '};',
+  ].join('\n'),
+  // ...while Mastra, the AI SDK, shared/ and app/ stay importable there.
+  [path.join(AGENT_PROBES, 'allowed.ts')]: [
+    "import { toAISdkStream } from '@mastra/ai-sdk';",
+    "import { Agent } from '@mastra/core/agent';",
+    "import { Memory } from '@mastra/memory';",
+    "import type { UIMessageChunk } from 'ai';",
+    "import { createLogger } from '../../../shared/logger.js';",
+    "import { createTaskService } from '../../../app/task-service.js';",
+    'export type Chunk = UIMessageChunk;',
+    'export const used = { toAISdkStream, Agent, Memory, createLogger, createTaskService };',
+  ].join('\n'),
+  // The seam: outside the agent module only src/infra/agent/index.ts may be
+  // imported. Line 1 (an internal) fires in every layer's block; line 2 (the
+  // entry file) never fires for this rule.
+  [path.join(SRC_PROBES, 'agent-seam.ts')]: [
+    "import { createAgent } from '../infra/agent/agent.js';",
+    "import { createAgentRuntime } from '../infra/agent/index.js';",
+    'export const used = { createAgent, createAgentRuntime };',
+  ].join('\n'),
+  [path.join(INFRA_PROBES, 'agent-seam.ts')]: [
+    "import { AgentRequest } from '../agent/runtime.js';",
+    "import { createAgentRuntime } from '../agent/index.js';",
+    'export const used = { AgentRequest, createAgentRuntime };',
+  ].join('\n'),
+  [path.join(DB_PROBES, 'agent-seam.ts')]: [
+    "import { createMastraLogger } from '../../agent/mastra-logger.js';",
+    "import { createAgentRuntime } from '../../agent/index.js';",
+    'export const used = { createMastraLogger, createAgentRuntime };',
+  ].join('\n'),
+  [path.join(APP_PROBES, 'agent-seam.ts')]: [
+    "import { createAgent } from '../../infra/agent/agent.js';",
+    "import { createAgentRuntime } from '../../infra/agent/index.js';",
+    'export const used = { createAgent, createAgentRuntime };',
+  ].join('\n'),
+  [path.join(SHARED_PROBES, 'agent-seam.ts')]: [
+    "import { createAgent } from '../../infra/agent/agent.js';",
+    "import { createAgentRuntime } from '../../infra/agent/index.js';",
+    'export const used = { createAgent, createAgentRuntime };',
+  ].join('\n'),
+  [path.join(SHARED_DB_PROBES, 'agent-seam.ts')]: [
+    "import { createAgent } from '../../../infra/agent/agent.js';",
+    "import { createAgentRuntime } from '../../../infra/agent/index.js';",
+    'export const used = { createAgent, createAgentRuntime };',
+  ].join('\n'),
+  // Mastra confinement: @mastra/* anywhere outside the agent module fires, in
+  // every layer's block (each is the last no-restricted-imports match for its
+  // files, so each must carry the ban).
+  [path.join(SRC_PROBES, 'mastra.ts')]: [
+    "import { Agent } from '@mastra/core/agent';",
+    "import { Memory } from '@mastra/memory';",
+    'export const used = { Agent, Memory };',
+  ].join('\n'),
+  [path.join(INFRA_PROBES, 'mastra.ts')]: [
+    "import { Agent } from '@mastra/core/agent';",
+    "import { toAISdkStream } from '@mastra/ai-sdk';",
+    'export const used = { Agent, toAISdkStream };',
+  ].join('\n'),
+  [path.join(APP_PROBES, 'mastra.ts')]: [
+    "import { Agent } from '@mastra/core/agent';",
+    'export const used = { Agent };',
+  ].join('\n'),
+  [path.join(SHARED_PROBES, 'mastra.ts')]: [
+    "import { Agent } from '@mastra/core/agent';",
+    'export const used = { Agent };',
+  ].join('\n'),
+  [path.join(SHARED_DB_PROBES, 'mastra.ts')]: [
+    "import { Agent } from '@mastra/core/agent';",
+    'export const used = { Agent };',
+  ].join('\n'),
+  // db/ may import Mastra's Postgres store (it is a SQL client) but nothing
+  // else from Mastra: only line 2 fires.
+  [path.join(DB_PROBES, 'mastra.ts')]: [
+    "import { PostgresStore } from '@mastra/pg';",
+    "import { Agent } from '@mastra/core/agent';",
+    'export const used = { PostgresStore, Agent };',
+  ].join('\n'),
+  // ...and @mastra/pg outside db/ is SQL outside db/.
+  [path.join(INFRA_PROBES, 'mastra-pg.ts')]: [
+    "import { PostgresStore } from '@mastra/pg';",
+    'export const used = { PostgresStore };',
+  ].join('\n'),
   // Every table has a createdAt column, however the columns are spelled:
   // inline, spread from a helper, or returned by the callback form.
   [path.join(DB_PROBES, 'created-at.ts')]: [
@@ -295,6 +401,28 @@ function linesFor(filePath: string, ruleId: string): number[] {
     .toSorted((a, b) => a - b);
 }
 
+/** The lines a given rule fired on with a message containing `text`, ascending. */
+function linesWithMessage(filePath: string, ruleId: string, text: string): number[] {
+  const result = resultsByFile.get(filePath);
+  if (!result) throw new Error(`no lint result for ${filePath}`);
+  return result.messages
+    .filter((m) => m.ruleId === ruleId && m.message.includes(text))
+    .map((m) => m.line)
+    .toSorted((a, b) => a - b);
+}
+
+/** The real agent files the module's exemptions exist for. */
+const AGENT_FILES = [
+  'infra/agent/agent.ts',
+  'infra/agent/index.ts',
+  'infra/agent/mastra-logger.ts',
+  'infra/agent/runtime.ts',
+  'infra/agent/tools.ts',
+  'infra/db/agent-store.ts',
+  'infra/http/agent-run.ts',
+  'api/index.ts',
+];
+
 beforeAll(async () => {
   for (const dir of PROBE_DIRS) {
     rmSync(dir, { recursive: true, force: true });
@@ -317,6 +445,9 @@ beforeAll(async () => {
     path.join(ROOT, 'src', 'infra', 'db', 'pglite.testing.ts'),
     // Every real table must satisfy the created_at rule.
     path.join(ROOT, 'src', 'infra', 'db', 'schema.ts'),
+    // A test describing a table we do not own is not a table definition.
+    path.join(ROOT, 'src', 'infra', 'db', 'agent-store.test.ts'),
+    ...AGENT_FILES.map((file) => path.join(ROOT, 'src', file)),
   ];
   const results = await eslint.lintFiles(targets);
   resultsByFile = new Map(results.map((r) => [r.filePath, r]));
@@ -432,6 +563,41 @@ describe('layer boundaries: dependencies point left only (ADR-0002)', () => {
     // Exactly the two entrypoint imports fire; the app/ import is a legal
     // left-pointing dependency (infra implements app-declared ports).
     expect(messagesFor(path.join(INFRA_PROBES, 'escape.ts'), 'no-restricted-imports')).toBe(2);
+  });
+});
+
+describe('agent module: framework-free and the only home of Mastra (ADR-0007)', () => {
+  it('cannot import the entrypoints, infra/http, express, Better Auth, tRPC, node:http, db/ or SQL clients', () => {
+    expect(linesFor(path.join(AGENT_PROBES, 'escape.ts'), 'no-restricted-imports')).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+    ]);
+  });
+  it('may import Mastra, the AI SDK, shared/ and app/', () => {
+    expect(messagesFor(path.join(AGENT_PROBES, 'allowed.ts'), 'no-restricted-imports')).toBe(0);
+  });
+  it.each([
+    ['a stray top-level src file', path.join(SRC_PROBES, 'mastra.ts'), [1, 2]],
+    ['infra/', path.join(INFRA_PROBES, 'mastra.ts'), [1, 2]],
+    ['app/', path.join(APP_PROBES, 'mastra.ts'), [1]],
+    ['shared/', path.join(SHARED_PROBES, 'mastra.ts'), [1]],
+    ['shared/db/', path.join(SHARED_DB_PROBES, 'mastra.ts'), [1]],
+    ['db/ (except @mastra/pg)', path.join(DB_PROBES, 'mastra.ts'), [2]],
+    ['infra/ for @mastra/pg (SQL outside db/)', path.join(INFRA_PROBES, 'mastra-pg.ts'), [1]],
+  ])('bans Mastra imports in %s', (_where, file, lines) => {
+    expect(linesFor(file, 'no-restricted-imports')).toEqual(lines);
+  });
+  it.each([
+    ['a stray top-level src file', path.join(SRC_PROBES, 'agent-seam.ts')],
+    ['infra/', path.join(INFRA_PROBES, 'agent-seam.ts')],
+    ['db/', path.join(DB_PROBES, 'agent-seam.ts')],
+    ['app/', path.join(APP_PROBES, 'agent-seam.ts')],
+    ['shared/', path.join(SHARED_PROBES, 'agent-seam.ts')],
+    ['shared/db/', path.join(SHARED_DB_PROBES, 'agent-seam.ts')],
+  ])('lets %s import the agent only through its entry file', (_where, file) => {
+    expect(linesWithMessage(file, 'no-restricted-imports', 'entry file')).toEqual([1]);
+  });
+  it.each(AGENT_FILES)('leaves the real %s clean (the exemptions work)', (file) => {
+    expect(messagesFor(path.join(ROOT, 'src', file), 'no-restricted-imports')).toBe(0);
   });
 });
 
@@ -555,6 +721,10 @@ describe('raw SQL in tests: seed through the db/ row factories', () => {
 });
 
 describe('tables have created_at (src/infra/db/AGENTS.md)', () => {
+  it('leaves tests alone: a test may describe a table we do not own', () => {
+    const file = path.join(ROOT, 'src', 'infra', 'db', 'agent-store.test.ts');
+    expect(messagesFor(file, 'db/created-at')).toBe(0);
+  });
   it('fires on a table without createdAt, inline or in the callback form', () => {
     expect(linesFor(path.join(DB_PROBES, 'created-at.ts'), 'db/created-at')).toEqual([4, 5]);
   });

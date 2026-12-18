@@ -7,6 +7,11 @@ import { isHttpError } from 'http-errors';
 import { z } from 'zod';
 import { TaskChangedError, TaskNotFoundError } from '../../app/task-service.js';
 import { InvalidTitleError, InvalidTransitionError } from '../../domain/errors.js';
+import {
+  AgentUnavailableError,
+  InvalidAgentRequestError,
+  UnauthenticatedError,
+} from './agent-run.js';
 
 export const HealthWire = z.strictObject({ status: z.literal('ok') });
 export const NotFoundWire = z.strictObject({ error: z.literal('not_found'), path: z.string() });
@@ -94,7 +99,22 @@ export function resolveTaskError(err: unknown) {
   return undefined;
 }
 
-const ERROR_REGISTRY: readonly ErrorMapping[] = [resolveTaskError, httpErrorPassthrough];
+const resolveAgentRunError: ErrorMapping = (err) => {
+  if (err instanceof UnauthenticatedError)
+    return { status: 401, body: { error: 'unauthenticated' } };
+  if (err instanceof InvalidAgentRequestError)
+    return { status: 400, body: { error: 'invalid_request', message: err.message } };
+  // 503, not 500: a deliberate, expected state (no LLM configured), not our bug.
+  if (err instanceof AgentUnavailableError)
+    return { status: 503, body: { error: 'agent_unavailable' } };
+  return undefined;
+};
+
+const ERROR_REGISTRY: readonly ErrorMapping[] = [
+  resolveTaskError,
+  resolveAgentRunError,
+  httpErrorPassthrough,
+];
 
 /** Resolve an error to its wire response; undefined means "our bug" → 500. */
 export function resolveWireError(err: unknown): WireError | undefined {

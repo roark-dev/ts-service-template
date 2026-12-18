@@ -42,8 +42,13 @@
     "setup": "npm run env:init && docker compose up -d --wait && npm run db:migrate"
   },
   "dependencies": {
+    "@mastra/ai-sdk": "1.12.4",
+    "@mastra/core": "1.90.0",
+    "@mastra/memory": "1.45.0",
+    "@mastra/pg": "1.41.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@trpc/server": "11.36.15",
+    "ai": "7.1.13",
     "better-auth": "1.7.30",
     "drizzle-orm": "^0.45.2",
     "express": "^5.1.0",
@@ -57,6 +62,7 @@
     "@commitlint/cli": "^20.4.1",
     "@commitlint/config-conventional": "^20.3.1",
     "@electric-sql/pglite": "^0.5.4",
+    "@electric-sql/pglite-socket": "0.2.7",
     "@eslint/js": "^10.0.1",
     "@grafana/faro-web-sdk": "2.16.1",
     "@hookform/resolvers": "7.0.16",
