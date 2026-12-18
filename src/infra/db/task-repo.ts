@@ -38,7 +38,8 @@ function toTask(row: typeof tasks.$inferSelect): Task {
 }
 
 export function createTaskRepo(db: Db, userId: string | null): TaskRepo {
-  const owned = userId === null ? isNull(tasks.userId) : eq(tasks.userId, userId);
+  const live = isNull(tasks.deletedAt);
+  const owned = and(live, userId === null ? isNull(tasks.userId) : eq(tasks.userId, userId));
   return {
     async insert(row) {
       const inserted = await db
@@ -88,7 +89,7 @@ export function createTaskRepo(db: Db, userId: string | null): TaskRepo {
       const rows = await db
         .update(tasks)
         .set({ status: 'canceled', updatedAt: msToIso(updatedAtMs) })
-        .where(and(eq(tasks.status, 'pending'), lt(tasks.createdAt, msToIso(cutoffMs))))
+        .where(and(live, eq(tasks.status, 'pending'), lt(tasks.createdAt, msToIso(cutoffMs))))
         .returning({ id: tasks.id });
       return rows.length;
     },

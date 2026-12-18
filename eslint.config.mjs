@@ -3,6 +3,7 @@ import eslint from '@eslint/js';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
 import importX from 'eslint-plugin-import-x';
 import tseslint from 'typescript-eslint';
+import { dbPlugin } from './eslint/db.mjs';
 
 // FLAT-CONFIG TRAP: when two config blocks match the same file and both
 // configure the same rule, the later block's options REPLACE the earlier
@@ -559,6 +560,14 @@ export default tseslint.config(
       ],
     },
   },
+  // Every table has created_at (src/infra/db/AGENTS.md). pgTable is
+  // importable only in db/ modules, so the rule runs there. Probe:
+  // src/eslint-guardrails.test.ts "tables have created_at".
+  {
+    files: ['src/**/db/**/*.ts'],
+    plugins: { db: dbPlugin },
+    rules: { 'db/created-at': 'error' },
+  },
   // shared/ outside its db zone: leaf seams (config, clock, logger). A shared
   // helper that imports app/ or infra/ drags the whole graph into every
   // consumer — banned.
@@ -639,7 +648,7 @@ export default tseslint.config(
             {
               group: ['**/infra/**', '**/api/**', '**/worker/**', '**/mcp/**'],
               message:
-                'app/ tests run against in-memory fakes of the ports, not infra/ adapters (CLAUDE.md test discipline).',
+                'app/ tests run against in-memory fakes of the ports, not infra/ adapters (AGENTS.md test discipline).',
             },
           ],
         },

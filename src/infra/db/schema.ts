@@ -112,6 +112,9 @@ export const tasks = pgTable(
     // stamps its own now() (time is passed in as a value, clock discipline).
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
+    // Soft delete: a set deleted_at hides the task from every repo read and
+    // write (src/infra/db/AGENTS.md).
+    deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (t) => [
     index('tasks_user_created_idx').on(t.userId, t.createdAt, t.id),

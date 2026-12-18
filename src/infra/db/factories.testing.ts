@@ -101,5 +101,6 @@ export async function insertTask(
     ...inserted,
     createdAt: msToIso(isoToMs(inserted.createdAt)),
     updatedAt: msToIso(isoToMs(inserted.updatedAt)),
+    deletedAt: inserted.deletedAt === null ? null : msToIso(isoToMs(inserted.deletedAt)),
   };
 }

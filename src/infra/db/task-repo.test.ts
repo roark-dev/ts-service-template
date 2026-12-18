@@ -159,3 +159,17 @@ it('does not list, return or change unassigned tasks for another owner', async (
   await expect(other.getById(unassigned.id)).resolves.toBeUndefined();
   await expect(other.setStatus(unassigned.id, 'done', T0, 'pending')).resolves.toBeUndefined();
 });
+
+it('ignores a soft-deleted task: not listed, returned, changed or swept', async () => {
+  // Pending and created before the cutoff, so only deleted_at keeps it out of
+  // the stale sweep.
+  const deleted = await insertTask(testDb.db, {
+    status: 'pending',
+    createdAt: msToIso(T0 - 1),
+    deletedAt: msToIso(T0),
+  });
+  await expect(repo.list(10)).resolves.toEqual([]);
+  await expect(repo.getById(deleted.id)).resolves.toBeUndefined();
+  await expect(repo.setStatus(deleted.id, 'in_progress', T0, 'pending')).resolves.toBeUndefined();
+  await expect(repo.cancelStalePending(T0, T0 + 100)).resolves.toBe(0);
+});

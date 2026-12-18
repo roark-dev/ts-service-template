@@ -4,5 +4,6 @@ CREATE TABLE "tasks" (
 	"title" text NOT NULL,
 	"status" "task_status" NOT NULL,
 	"created_at" timestamp with time zone NOT NULL,
-	"updated_at" timestamp with time zone NOT NULL
+	"updated_at" timestamp with time zone NOT NULL,
+	"deleted_at" timestamp with time zone
 );

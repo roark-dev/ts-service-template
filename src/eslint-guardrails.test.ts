@@ -37,6 +37,16 @@ const PROBE_DIRS = [
 ];
 
 const probeFiles: Record<string, string> = {
+  // Every table has a createdAt column, however the columns are spelled:
+  // inline, spread from a helper, or returned by the callback form.
+  [path.join(DB_PROBES, 'created-at.ts')]: [
+    "import { pgTable as table, text, timestamp } from 'drizzle-orm/pg-core';",
+    "const stamps = () => ({ createdAt: timestamp('created_at').notNull() });",
+    "export const spread = table('spread', { id: text('id').primaryKey(), ...stamps() });",
+    "export const missing = table('missing', { id: text('id').primaryKey() });",
+    "export const callback = table('callback', (t) => ({ id: t.text('id').primaryKey() }));",
+    "export const callbackOk = table('callback_ok', (t) => ({ createdAt: t.timestamp('created_at') }));",
+  ].join('\n'),
   [path.join(SRC_PROBES, 'env.ts')]: 'export const env = process.env.DATABASE_URL;',
   [path.join(SRC_PROBES, 'randomness.ts')]: 'export const rand = Math.random();',
   // Wall-clock reads only via src/shared/clock.ts.
@@ -120,7 +130,7 @@ const probeFiles: Record<string, string> = {
     'export const used = { TASK_STATUSES, systemClock };',
   ].join('\n'),
   // app/ TESTS may import test tooling but still not infra/ — app use-cases are
-  // tested against in-memory fakes, not adapters (CLAUDE.md discipline).
+  // tested against in-memory fakes, not adapters (AGENTS.md discipline).
   // Written mid-run, so vitest's startup collection never picks it up.
   [path.join(APP_PROBES, 'escape.test.ts')]: [
     "import { describe } from 'vitest';",
@@ -305,6 +315,8 @@ beforeAll(async () => {
     // harness's own session setup. Both must stay clean under the ban.
     path.join(ROOT, 'src', 'infra', 'db', 'schema.test.ts'),
     path.join(ROOT, 'src', 'infra', 'db', 'pglite.testing.ts'),
+    // Every real table must satisfy the created_at rule.
+    path.join(ROOT, 'src', 'infra', 'db', 'schema.ts'),
   ];
   const results = await eslint.lintFiles(targets);
   resultsByFile = new Map(results.map((r) => [r.filePath, r]));
@@ -539,6 +551,18 @@ describe('raw SQL in tests: seed through the db/ row factories', () => {
         'no-restricted-syntax',
       ),
     ).toBe(0);
+  });
+});
+
+describe('tables have created_at (src/infra/db/AGENTS.md)', () => {
+  it('fires on a table without createdAt, inline or in the callback form', () => {
+    expect(linesFor(path.join(DB_PROBES, 'created-at.ts'), 'db/created-at')).toEqual([4, 5]);
+  });
+
+  it('every table in the real schema has one', () => {
+    expect(messagesFor(path.join(ROOT, 'src', 'infra', 'db', 'schema.ts'), 'db/created-at')).toBe(
+      0,
+    );
   });
 });
 
