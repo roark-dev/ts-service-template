@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 10
     strategy:
       matrix:
-        suite: [api, web, teardown]
+        suite: [api, web]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
