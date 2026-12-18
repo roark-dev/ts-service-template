@@ -27,7 +27,7 @@ const dates = () => ({
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
 });
-export const user = pgTable('user', {
+export const member = pgTable('member', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   email: text('email').notNull().unique(),
@@ -35,7 +35,7 @@ export const user = pgTable('user', {
   image: text('image'),
   ...dates(),
 });
-const userId = () => text('user_id').references(() => user.id, { onDelete: 'cascade' });
+const userId = () => text('user_id').references(() => member.id, { onDelete: 'cascade' });
 export const session = pgTable(
   'session',
   {
@@ -102,7 +102,7 @@ function idFormat(table: string, prefix: string, id: AnyPgColumn) {
 export const tasks = pgTable(
   'tasks',
   {
-    // Legacy tasks have no owner. No signed-in user can access them.
+    // No signed-in member can access an unowned task.
     userId: userId(),
     id: prefixedId(TASK_ID_PREFIX),
     title: text('title').notNull(),

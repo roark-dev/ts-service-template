@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AGENT_SCHEMA, createAgentStore } from './agent-store.js';
 import { servePgPool, type TestPool } from './pglite-pool.testing.js';
 import { createMigratedTestDb, type TestDb } from './pglite.testing.js';
-import { user } from './schema.js';
+import { member } from './schema.js';
 
 // Mastra's own thread table, described for the query builder only.
 const columns = { id: text('id'), resourceId: text('resourceId') };
@@ -45,7 +45,7 @@ describe('createAgentStore', () => {
     // Nothing leaks into public, where our Drizzle migrations own every table…
     await expect(db.select().from(publicThreads)).rejects.toThrow();
     // …and those tables are untouched.
-    expect(await db.select({ id: user.id }).from(user)).toEqual([]);
+    expect(await db.select({ id: member.id }).from(member)).toEqual([]);
   });
 
   it('shares no foreign keys with app tables: the agent owns its data', async () => {

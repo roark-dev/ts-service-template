@@ -34,7 +34,7 @@ table and declares it next to the entity in `domain/` (`TASK_ID_PREFIX`).
   so a validated request id needs no cast.
 - A link table gets its own prefixed id too, and keeps its "at most once" rule
   as a unique constraint on the pair.
-- The Better Auth tables (`user`, `session`, `account`, `verification`) keep
+- The Better Auth tables (`member`, `session`, `account`, `verification`) keep
   the plain text ids the auth library generates.
 
 ## Consequences
@@ -43,12 +43,6 @@ Ids are self-describing everywhere, including raw SQL. An id takes about 40
 bytes instead of 16, which is irrelevant at template scale. The database
 default needs Postgres 18 or later, which matches the pinned major in
 docker-compose.yml, CI and pglite.
-
-Migration 0002 converts an existing `tasks` table in place: it is
-hand-edited from the drizzle-kit output to add `USING 'tsk_' || id::text`,
-since a bare UUID would fail the new CHECK. Existing ids stay UUIDv4 under the
-prefix; only new rows get v7. The CHECK pins the UUID shape, not its version,
-so both pass.
 
 schema.test.ts checks the default format (prefix plus a version-7 UUID) and
 the CHECK rejection; app.test.ts checks that the HTTP edge rejects a bare UUID

@@ -7,7 +7,7 @@ import type { Db } from './task-repo.js';
 
 export function createAuth(db: Db, config: { origin: string; secret: string }): AuthAdapter {
   const auth = betterAuth({
-    database: drizzleAdapter(db, { provider: 'pg', schema }),
+    database: drizzleAdapter(db, { provider: 'pg', schema: { ...schema, user: schema.member } }),
     baseURL: config.origin,
     secret: config.secret,
     emailAndPassword: { enabled: true },
