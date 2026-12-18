@@ -2,7 +2,7 @@
 
 This is a sandbox runbook for the first live rehearsal. Verify a complete deploy, repeat release and purge before using the template for a real workload.
 
-Run `npm run test:aws:offline` manually to check deployment and teardown safeguards with fake AWS clients. These tests need no AWS credentials. CI runs neither the offline AWS suite nor the AWS deployment or teardown commands.
+Run `npm run test:aws:offline` manually to check deployment and teardown safeguards with fake AWS clients. These tests need no AWS credentials. CI never runs the offline AWS suite, provisions infrastructure or invokes teardown. [Automatic application releases](#automatic-releases-from-main) are optional.
 
 ## Before spending
 
@@ -10,7 +10,7 @@ Use a fresh AWS account with a budget alert and an unused hostname in a delegate
 
 Use Node 22.22.2 or later in the 22 series, Bash, OpenSSL, a local Docker daemon with linux/amd64 support, AWS CLI v2 and its Session Manager plugin on macOS or Linux. Run from a trusted checkout with a temporary non-root profile. Clear ambient AWS credential variables. For a compatible profile, use [AWS browser login](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html). Keep credentials out of the repo.
 
-The operator must be able to manage the three CloudFormation stacks and their EC2/VPC, RDS, Secrets Manager, ECR, IAM and S3 resources. Include instance role creation and PassRole, first-use service-linked roles, public AMI parameter lookup, ECR push, secret reads, SSM remote-host port forwarding and Run Command. These are privileged operations. The host has a separate role. No GitHub role or Cloudflare credentials are required.
+The operator must be able to manage the three CloudFormation stacks and their EC2/VPC, RDS, Secrets Manager, ECR, IAM and S3 resources. Include instance role creation and PassRole, first-use service-linked roles, public AMI parameter lookup, ECR push, secret reads, SSM remote-host port forwarding and Run Command. These are privileged operations. The host has a separate role. Manual deployment requires no GitHub role or Cloudflare credentials.
 
 ## Deploy a disposable test
 
@@ -75,7 +75,102 @@ If rollback itself fails, inspect the SSM invocation, both container pairs and `
 
 We expect to revisit this before production use. Measure peak memory under representative load during the sandbox rehearsal. Deferred work includes container memory limits, a pre-deployment capacity check, delaying automatic restarts until promotion, restoring the last confirmed release on boot and evaluating a small swap file.
 
-### Review an infrastructure change
+## Automatic releases from main
+
+**Off by default.** A merge or direct push to `main` can release one existing installation after static checks, API and web tests, browser tests, the Docker smoke test and Caddy checks pass. Pull requests never deploy. Keep the optional deploy job out of required pull request checks.
+
+### 1. Complete a persistent deployment manually
+
+Use an unused hostname and a new project/stage. For example, after setting up your local profile, replace the sample values below and follow the DNS instructions above.
+
+```bash
+npm run deploy:aws -- --profile production --account 123456789012 \
+  --region us-east-1 --project demo --stage prod --domain app.example.com
+```
+
+Copy the JSON after `Optional GitHub DEPLOY_TARGET` from the successful run. It contains the account, region, prefix, hostname, www setting, EC2 instance ID, database endpoint and public IP. Keep the full manifest private on the provisioning machine. Disposable test deployments do not produce a target because purging requires an inventory of every published digest.
+
+### 2. Authorize one repository and one host
+
+Protect `main` and review workflow changes first. **SSM can execute commands as root on this host.** Anyone who can change trusted code on `main` can control the application and access its runtime secrets.
+
+In IAM, [configure GitHub's OpenID Connect provider](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) with audience `sts.amazonaws.com`. Reuse the provider if already present. Create a dedicated IAM role with the following trust policy. Replace `ACCOUNT` and the example subject with the [exact subject for your repository](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims). Repositories using the older format use `repo:OWNER/REPO:ref:refs/heads/main`. Match only the applicable form, without wildcards.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::ACCOUNT:oidc-provider/token.actions.githubusercontent.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+          "token.actions.githubusercontent.com:sub": "repo:OWNER@OWNER-ID/REPO@REPO-ID:ref:refs/heads/main"
+        }
+      }
+    }
+  ]
+}
+```
+
+Attach this permissions policy, replacing `REGION`, `ACCOUNT`, `PREFIX` and `INSTANCE` with values from the target JSON. The role can [publish to one ECR repository](https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-push-iam.html), run the host script and confirm the release. Listing command invocations is regional. Keep CloudFormation, IAM administration and direct database secret access out of the role.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["ecr:GetAuthorizationToken", "ssm:ListCommandInvocations"],
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "REGION" } }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:BatchGetImage",
+        "ecr:InitiateLayerUpload",
+        "ecr:UploadLayerPart",
+        "ecr:CompleteLayerUpload",
+        "ecr:PutImage",
+        "ecr:DescribeImages"
+      ],
+      "Resource": "arn:aws:ecr:REGION:ACCOUNT:repository/PREFIX"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": [
+        "arn:aws:ssm:REGION::document/AWS-RunShellScript",
+        "arn:aws:ec2:REGION:ACCOUNT:instance/INSTANCE"
+      ]
+    }
+  ]
+}
+```
+
+### 3. Enable releases
+
+In the destination repository, open **Settings → Secrets and variables → Actions → Variables**. Add these repository variables in order.
+
+| Variable              | Value                              |
+| --------------------- | ---------------------------------- |
+| `AWS_DEPLOY_ROLE_ARN` | ARN of the dedicated role          |
+| `DEPLOY_TARGET`       | Complete one-line JSON from step 1 |
+| `DEPLOY_ENABLED`      | `true` to enable releases          |
+
+No long-lived AWS keys are needed. Setting the flag alone does not start a release. On the next push to `main`, check **Actions → ci → deploy** for the verified URL and image digest. The Docker job uploads the tested image for one day. The release job checks the image ID and current branch tip, assumes the role, pushes to ECR and uses the same migrations, Caddy switch and public verification as a manual release. Release history is in Actions and ECR. CI cannot update your local manifest.
+
+A newer push waits for an active main run. A superseded commit fails the branch-tip check before AWS authentication. To retry, rerun all jobs for the current tip. For a code rollback, revert the change on `main` and let CI run again. Applied migrations remain in place.
+
+**To disable**, set `DEPLOY_ENABLED` to `false` or remove it. Let any in-flight release finish before manual work. Before decommissioning, revoke the dedicated role and remove the target variables. The role is managed separately from the deployment stacks. See [memory limits during cutover](#known-limitation-memory-pressure-during-cutover) before using this on a small host.
+
+## Review an infrastructure change
 
 Normal releases leave the templates alone. For an existing deployment, edit one template and create a CloudFormation change set for that layer (`core`, `storage` or `access`). The first command records the proposed change set ARN. Read the changes and inspect the template before approving the exact ARN.
 

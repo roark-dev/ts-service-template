@@ -9,7 +9,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
-import pg from 'pg';
 
 async function until(description, check, attempts = 120) {
   for (let i = 0; i < attempts; i++) {
@@ -22,6 +21,7 @@ async function until(description, check, attempts = 120) {
 }
 
 async function bootstrap({ c, aws, out, saved }) {
+  const { default: pg } = await import('pg');
   const get = (id) => aws('secretsmanager', 'get-secret-value', '--secret-id', id).SecretString;
   const master = JSON.parse(get(out.MasterSecret));
   const sql = readFileSync('infra/bootstrap.sql', 'utf8').replace(
@@ -232,7 +232,7 @@ const request = (path) =>
   });
 
 export async function release(ctx) {
-  const { c, saved, aws, out, persist, log } = ctx;
+  const { saved, aws, out, persist, log } = ctx;
   log('Waiting for Systems Manager', out.Instance);
   await until(
     'Systems Manager',
@@ -249,10 +249,18 @@ export async function release(ctx) {
     saved.initialized = true;
     persist();
   }
+  return releaseImage(ctx);
+}
+
+// CI can only enter here, after manual database initialization.
+export async function releaseImage(ctx) {
+  const { c, saved, aws, out, persist, log } = ctx;
   const image = publish(ctx);
-  saved.published ??= [];
-  saved.published.push(image.split('@')[1]);
-  persist();
+  if (persist) {
+    saved.published ??= [];
+    saved.published.push(image.split('@')[1]);
+    persist();
+  }
   log('Waiting for DNS only records at', out.PublicIP);
   await until(
     'DNS',
@@ -263,9 +271,11 @@ export async function release(ctx) {
   if (aws('sts', 'get-caller-identity').Account !== c.account) throw Error('AWS account changed');
   await rollout(ctx, image);
   const url = 'https://' + c.domain;
-  saved.previousImage = saved.image;
-  saved.image = image;
-  persist();
+  if (persist) {
+    saved.previousImage = saved.image;
+    saved.image = image;
+    persist();
+  }
   log('Verified', url, image, 'bucket', out.BucketName);
 }
 

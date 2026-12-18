@@ -8,11 +8,26 @@ export function cli(profile, region) {
     process.env.AWS_WEB_IDENTITY_TOKEN_FILE
   )
     throw Error('Clear ambient AWS credentials and use a named profile.');
+  return client(['--profile', profile], region);
+}
+
+export function actionsCli(region) {
+  if (
+    process.env.GITHUB_ACTIONS !== 'true' ||
+    !process.env.AWS_SESSION_TOKEN ||
+    !process.env.AWS_ACCESS_KEY_ID ||
+    !process.env.AWS_SECRET_ACCESS_KEY
+  )
+    throw Error('Temporary GitHub Actions credentials required');
+  return client([], region);
+}
+
+function client(profileArgs, region) {
   return (...args) => {
     try {
       const result = execFileSync(
         'aws',
-        ['--profile', profile, '--region', region, '--output', 'json', '--no-cli-pager', ...args],
+        [...profileArgs, '--region', region, '--output', 'json', '--no-cli-pager', ...args],
         { encoding: 'utf8', stdio: 'pipe', maxBuffer: 8 * 1024 * 1024 },
       );
       return result.trim() ? JSON.parse(result) : {};
