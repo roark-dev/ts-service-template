@@ -215,7 +215,8 @@ export default [
     },
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     rules: {
-      'import-x/no-cycle': 'error',
+      // ignoreExternal: node_modules can't import back into src; walking it only costs time.
+      'import-x/no-cycle': ['error', { ignoreExternal: true }],
       'import-x/no-extraneous-dependencies': 'error',
       'web/reasons': 'error',
     },
