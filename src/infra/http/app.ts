@@ -10,6 +10,8 @@ import express, {
 } from 'express';
 import type { TaskService } from '../../app/task-service.js';
 import type { Logger } from '../../shared/logger.js';
+import type { AgentRuntime } from '../agent/index.js';
+import { AGENT_RUN_PATH, agentRunHandler } from './agent-run.js';
 import { HealthWire, NotFoundWire, resolveWireError, send } from './contract.js';
 import { router } from './router.js';
 
@@ -75,9 +77,11 @@ export interface AuthAdapter {
 export function buildApp(deps: {
   tasksFor: (owner: string) => TaskService;
   auth: AuthAdapter;
+  /** The agent; null when no LLM is configured (its route answers 503). */
+  agent: AgentRuntime | null;
   logger: Logger;
 }): Express {
-  const { tasksFor, auth, logger } = deps;
+  const { tasksFor, auth, agent, logger } = deps;
   const app = express();
   // Never advertise the framework: X-Powered-By is an attacker-facing
   // fingerprint with zero upside.
@@ -92,6 +96,11 @@ export function buildApp(deps: {
   app.get('/health', (_req, res) => {
     send(res, 200, HealthWire, { status: 'ok' });
   });
+
+  app.post(
+    AGENT_RUN_PATH,
+    agentRunHandler({ getUser: async (headers) => auth.getUser(headers), agent }),
+  );
 
   app.use(
     '/trpc',

@@ -86,6 +86,21 @@ and use `npm run --silent mcp` as the stdio command. The only tool is
 `list_tasks`. It calls the same task service as tRPC. Keep this process local.
 It trusts its operator to select the account.
 
+### Agent (optional)
+
+Set `OPENROUTER_API_KEY` to turn on the agent: a [Mastra](https://mastra.ai)
+agent on any [OpenRouter](https://openrouter.ai) model (`LLM_MODEL`, default
+`anthropic/claude-opus-5.5`). Signed-in users call `POST /api/agent/run` with
+`{ conversationId, message }` and get an AI SDK UI message stream (SSE) back,
+which `useChat` from `@ai-sdk/react` reads as is. Each (user, conversation)
+keeps its history in Postgres, in Mastra's own `mastra` schema. Without a key
+the API still starts and the route answers 503.
+
+The example tool, `list_tasks`, calls the same task service as tRPC. To make
+the agent yours, rewrite the instructions in `src/infra/agent/agent.ts` and add
+tools in `src/infra/agent/tools.ts`, which walks through the pattern. See
+[ADR-0007](docs/adr/0007-agent-module.md) for the module's boundaries.
+
 ### Optional telemetry
 
 Set `VITE_FARO_URL` to a Faro collector that forwards to your Loki and Grafana stack.
@@ -126,6 +141,7 @@ src/
   infra/db/     the ONLY place SQL/ORM imports are legal; 100% per-file coverage
   infra/http/   Express surface; strict Zod at the edge, one error→status map
   infra/mcp/    local read-only tool adapter
+  infra/agent/  the LLM agent (Mastra + OpenRouter) behind its AgentRuntime seam
   api/ worker/ mcp/  wiring shells: config + construction + signals, zero logic
   shared/    confined ambient access (see below)
 ```
@@ -218,7 +234,8 @@ dependencies for everything the API, worker or MCP process imports.
 2. Replace the example slice: `domain/task.ts` → your model,
    `app/task-service.ts` → your use-cases, `infra/db/schema.ts` +
    `task-repo.ts` → your tables/queries, `infra/http/router.ts` → your procedures.
-   Update the shared schemas, MCP tool, web features and Playwright flows.
+   Update the shared schemas, MCP tool, agent instructions and tools
+   (`infra/agent/`), web features and Playwright flows.
    Delete what you don't need — knip will point at anything you orphaned.
 3. Run `npm run db:generate` after each schema change. Keep applied migrations.
 4. Extend `src/shared/config.ts` for backend settings and `web/src/env.ts` for web settings.

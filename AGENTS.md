@@ -23,6 +23,10 @@ resource; replace it with your real domain.
   statuses through the shared registry. Use tRPC for task requests.
 - Logging via pino (`shared/logger.ts`), never `console`.
 - Table rules (timestamps, soft delete) live in `src/infra/db/AGENTS.md`.
+- The LLM agent lives in `src/infra/agent/` (ADR-0007). Only that module
+  imports Mastra; everything else reaches it through `index.ts`
+  (`AgentRuntime`). Tools call app/ use cases and read the user from
+  `requestContext`, never from the model's input.
 
 ## Development workflow
 

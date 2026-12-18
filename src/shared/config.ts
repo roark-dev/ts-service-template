@@ -74,3 +74,42 @@ export function loadApiConfig(env: Record<string, string | undefined> = process.
 export function loadMcpOwner(env: Record<string, string | undefined> = process.env): string {
   return z.object({ MCP_USER_ID: z.string().trim().min(1) }).parse(env).MCP_USER_ID;
 }
+
+/** The OpenRouter model the agent uses unless `LLM_MODEL` overrides it. */
+export const DEFAULT_LLM_MODEL = 'anthropic/claude-opus-5.5';
+
+// An OpenRouter model id: `vendor/model`, optionally with a `:variant` suffix.
+const OPENROUTER_MODEL_ID = /^[a-z0-9-]+\/[a-z0-9._:-]+$/;
+
+const LlmEnv = z.object({
+  OPENROUTER_API_KEY: z.string().trim().min(1),
+  LLM_MODEL: z.string().regex(OPENROUTER_MODEL_ID).default(DEFAULT_LLM_MODEL),
+});
+
+/**
+ * A separate loader so only the process that calls the LLM needs the key.
+ * The error names the failing variables but never their values: Zod issues
+ * omit the input unless asked, and `prettifyError` prints only messages and paths.
+ */
+export function loadLlmConfig(env: Record<string, string | undefined> = process.env) {
+  const parsed = LlmEnv.safeParse(env);
+  if (!parsed.success) {
+    throw new Error(`Invalid LLM configuration:\n${z.prettifyError(parsed.error)}`);
+  }
+  return { apiKey: parsed.data.OPENROUTER_API_KEY, model: parsed.data.LLM_MODEL };
+}
+
+export type LlmConfig = ReturnType<typeof loadLlmConfig>;
+
+/**
+ * The API's loader: an unset or blank key (`OPENROUTER_API_KEY=` as
+ * env.example ships it) means "no agent", so the API still starts and the
+ * agent route answers 503. A key that IS set but invalid, or a bad
+ * `LLM_MODEL`, still fails startup like every other setting here.
+ */
+export function loadOptionalLlmConfig(
+  env: Record<string, string | undefined> = process.env,
+): LlmConfig | null {
+  const key = env['OPENROUTER_API_KEY'];
+  return key === undefined || key === '' ? null : loadLlmConfig(env);
+}

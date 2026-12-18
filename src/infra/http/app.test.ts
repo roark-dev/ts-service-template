@@ -29,7 +29,7 @@ const auth = {
   },
 };
 function makeServer(service: TaskService, logger: pino.Logger) {
-  return buildApp({ auth, tasksFor: () => service, logger });
+  return buildApp({ agent: null, auth, tasksFor: () => service, logger });
 }
 const input = (data: unknown) => '?input=' + encodeURIComponent(JSON.stringify(data));
 const list = '/trpc/tasks.list';
@@ -112,6 +112,7 @@ describe('GET /health', () => {
 it('restricts tasks to signed-in users but allows session discovery and auth', async () => {
   const app = supertest(
     buildApp({
+      agent: null,
       auth: { ...auth, getUser: async () => Promise.resolve(null) },
       tasksFor: fakeService,
       logger: createLogger({ level: 'silent', job: 'test' }),
@@ -383,6 +384,7 @@ describe('request context and access logging', () => {
 
 it('also hides failures outside tRPC', async () => {
   const app = buildApp({
+    agent: null,
     logger: createLogger({ level: 'silent', job: 'test' }),
     tasksFor: fakeService,
     auth: {

@@ -30,6 +30,20 @@ export function loggerOptions(opts: CreateLoggerOptions): LoggerOptions {
     level: opts.level,
     base: { job: opts.job },
     timestamp: pino.stdTimeFunctions.isoTime,
+    // An AI SDK API call error carries the request body (the system prompt
+    // and the whole conversation), the response headers and the body. Drop
+    // them wherever an error is logged, our lines and Mastra's alike.
+    redact: {
+      paths: [
+        'err.requestBodyValues',
+        'err.responseHeaders',
+        'err.responseBody',
+        'error.requestBodyValues',
+        'error.responseHeaders',
+        'error.responseBody',
+      ],
+      remove: true,
+    },
     ...(opts.pretty === true
       ? {
           transport: {

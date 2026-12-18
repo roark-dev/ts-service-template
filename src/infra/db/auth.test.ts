@@ -17,6 +17,7 @@ it('stores sessions in Postgres and isolates two users across requests', async (
     const origin = 'http://localhost:5173';
     const auth = createAuth(db.db, { origin, secret: randomBytes(32).toString('hex') });
     const app = buildApp({
+      agent: null,
       auth,
       logger: createLogger({ level: 'silent', job: 'test' }),
       tasksFor: (owner) =>
