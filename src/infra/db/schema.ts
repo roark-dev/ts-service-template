@@ -102,7 +102,7 @@ function idFormat(table: string, prefix: string, id: AnyPgColumn) {
 export const tasks = pgTable(
   'tasks',
   {
-    // Legacy tasks have no owner. No signed-in user can access them.
+    // No signed-in member can access an unowned task.
     userId: userId(),
     id: prefixedId(TASK_ID_PREFIX),
     title: text('title').notNull(),

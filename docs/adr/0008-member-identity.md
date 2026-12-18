@@ -18,9 +18,6 @@ accounts, sessions and tasks all reference `member.id`.
 
 ## Consequences
 
-Migration 0003 renames the table and its constraints in place. Existing IDs,
-credentials, sessions and task ownership survive, including for unverified
-members. Existing MCP settings remain valid.
-
-Stop the old API before applying 0003 and start the matching API afterward.
-The old API still queries the previous table name.
+The template targets an empty database. Its baseline creates `member`
+directly. A fork can use the session's `user.id` as the member ID without
+looking up a second record by email.

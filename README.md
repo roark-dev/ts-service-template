@@ -21,8 +21,8 @@ The separate worker starts with `npm run worker`. It cancels pending tasks
 older than one day by default.
 
 Setup creates a private `.env` with a random auth secret if the file is absent.
-It starts PostgreSQL 18 and applies the committed migrations.
-For an existing database, run `npm run env:init`, set `DATABASE_URL` and run
+It starts PostgreSQL 18 and creates the schema from the baseline.
+To use your own empty PostgreSQL 18 database, run `npm run env:init`, set `DATABASE_URL` and run
 `npm run db:migrate`. Existing env files need a `BETTER_AUTH_SECRET` of at least
 32 characters. Generate one with `openssl rand -hex 32`.
 
@@ -42,7 +42,7 @@ For an existing database, run `npm run env:init`, set `DATABASE_URL` and run
   A production host must also forward `/trpc` and `/api/auth` to the API.
 - Better Auth stores each identity in `member`. The session's `user.id` is the
   member ID. Each member can read and change only their own tasks.
-  [ADR-0008](docs/adr/0008-member-identity.md) covers upgrading existing databases.
+  [ADR-0008](docs/adr/0008-member-identity.md) explains the identity model.
 
 ### React effects
 
@@ -67,20 +67,18 @@ rerenders. Use a new component `key` if a change requires a fresh instance.
 React Strict Mode can run setup, cleanup and setup again in development.
 Make sure cleanup releases everything setup creates.
 
-### Upgrade from the HTTP template
+### API routes
 
-This release removes the REST task routes. Run `npm run db:migrate` before the new
-API starts. Existing tasks keep their data and have no owner. Assign owners with a
-reviewed data migration if those tasks should be visible. The health probe remains
-`GET /health`. Auth uses `/api/auth/*`. The tRPC base path is `/trpc`.
+Use `GET /health` for health checks, `/api/auth/*` for Better Auth and
+`/trpc` for application requests.
 
-| Previous call                | tRPC procedure     | Input                                                                  |
-| ---------------------------- | ------------------ | ---------------------------------------------------------------------- |
-| New                          | `session`          | None. Returns a user or null.                                          |
-| `GET /tasks`                 | `tasks.list`       | `{ limit?: number, offset?: number }` up to 100 per page, oldest first |
-| `GET /tasks/:id`             | `tasks.get`        | `{ id }`                                                               |
-| `POST /tasks`                | `tasks.create`     | `{ title }`                                                            |
-| `POST /tasks/:id/transition` | `tasks.transition` | `{ id, to }`                                                           |
+| tRPC procedure     | Input                                                                  |
+| ------------------ | ---------------------------------------------------------------------- |
+| `session`          | None. Returns a user or null.                                          |
+| `tasks.list`       | `{ limit?: number, offset?: number }` up to 100 per page, oldest first |
+| `tasks.get`        | `{ id }`                                                               |
+| `tasks.create`     | `{ title }`                                                            |
+| `tasks.transition` | `{ id, to }`                                                           |
 
 For a trusted local MCP client, set `MCP_USER_ID` to a member ID
 and use `npm run --silent mcp` as the stdio command. The only tool is
