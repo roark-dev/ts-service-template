@@ -67,6 +67,12 @@ The host starts the inactive API and SSR pair after migrations finish. Each pair
 
 If rollback itself fails, inspect the SSM invocation, both container pairs and `/opt/service/edge/Caddyfile` before retrying. A host failure can interrupt both versions. Keep authentication and example task checks in application tests. The deployment requires only migrations, database connectivity, API health and rendered HTML.
 
+### Known limitation: memory pressure during cutover
+
+**Automatic rollback is not guaranteed if the host runs out of memory (OOM).** Both API and SSR pairs briefly share the default 2 GiB `t3.small`. The deploy script neither checks available memory nor limits container memory. Linux may kill the serving application, Caddy or the deployment script. The new containers can also restart repeatedly before verification. An outage or incomplete cutover may require manual recovery, even after a reboot.
+
+We expect to revisit this before production use. Measure peak memory under representative load during the sandbox rehearsal. Deferred work includes container memory limits, a pre-deployment capacity check, delaying automatic restarts until promotion, restoring the last confirmed release on boot and evaluating a small swap file.
+
 ### Review an infrastructure change
 
 Normal releases leave the templates alone. For an existing deployment, edit one template and create a CloudFormation change set for that layer (`core`, `storage` or `access`). The first command records the proposed change set ARN. Read the changes and inspect the template before approving the exact ARN.
