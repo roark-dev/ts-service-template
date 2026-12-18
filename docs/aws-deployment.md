@@ -1,6 +1,6 @@
 # Test the template on AWS
 
-This is a sandbox runbook for the first live rehearsal. The scripts have offline tests. Verify a complete deploy, repeat release and purge before using them for a real workload. No deployment runs on push.
+This is a sandbox runbook for the first live rehearsal. Run `npm run test:aws:offline` to check deployment and teardown safeguards with fake AWS clients. These tests need no AWS credentials and run separately from `npm test` on pull requests that change deployment scripts or infrastructure. Verify a complete deploy, repeat release and purge before using them for a real workload. No deployment runs on push.
 
 ## Before spending
 
@@ -61,7 +61,7 @@ The [host release](../infra/host.sh) pulls by digest, tests S3 write/read/delete
 
 ### Release and recovery
 
-Use backward-compatible migrations. Add new columns first, switch readers and writers in a later release, then remove obsolete columns only once the rollback version no longer uses them. Avoid long table locks.
+The migration runner applies every pending migration before starting the new containers. Developers are responsible for backward compatibility with the running version. The runner does not check it. Add new columns first, switch readers and writers in a later release, then remove obsolete columns only once the rollback version no longer uses them. Avoid long table locks.
 
 The host starts the inactive API and SSR pair after migrations finish. Each pair has its own Docker network and local ports (blue 3000/5173, green 3001/5174). Caddy proxies `/api`, `/trpc`, their subpaths and `/health` to the API. All other paths go to SSR. The CLI checks the public health response and HTML for the new release ID before sending a second SSM command to confirm. Keep the CLI running. Without confirmation within four minutes of switching, the host restores the previous Caddy configuration or removes the unverified first deployment. After confirmation it allows 15 seconds for requests to finish, then stops the old web and API containers with a 30-second timeout each.
 

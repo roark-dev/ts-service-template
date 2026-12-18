@@ -11,7 +11,9 @@ Stopping both services before starting a replacement turns startup failures into
 
 ## Decision
 
-Run backward-compatible migrations while the old version serves requests.
+Run all pending migrations while the old version serves requests. Developers
+must ensure each migration remains compatible with the running version.
+The deployment script does not check compatibility or skip migrations.
 Start a second API and web pair on its own Docker bridge, check each endpoint,
 then reload the running Caddy proxy. Confirm the release ID through public HTTPS
 before retiring the old pair. Restore the previous routing if confirmation expires.
