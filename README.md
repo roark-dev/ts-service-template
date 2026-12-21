@@ -243,6 +243,26 @@ dependencies for everything the API, worker or MCP process imports.
 6. Keep the ratchets: if a coverage floor blocks you, the answer is a test or
    an extracted shell with a justification — never a lowered number (ADR-0003).
 
+## MCP servers
+
+`.mcp.json` lists the MCP servers every Claude Code session in this repo gets; Claude Code asks
+once before starting them. Add a shared server there, and a personal one with
+`claude mcp add --scope local` (or `--scope user` for every project).
+
+- **aws**: the AWS MCP Server, through AWS's signing proxy, signed as the AWS profile `cypress`
+  (the project's AWS account). It has read and write access: besides AWS docs it runs AWS API
+  calls (`run_script`), so a session can do whatever your IAM user is allowed to do.
+
+  First-time setup, once per machine:
+  1. `brew install uv awscli` (AWS CLI 2.32 or later).
+  2. Get an IAM user in the project's AWS account; ask for the account ID.
+  3. `aws login --profile cypress --region us-east-1`, then sign in as that IAM user.
+     `aws sts get-caller-identity --profile cypress` should show the project's account.
+  4. Start `claude` in this repo, approve `aws`, and check `/mcp` shows it connected.
+
+  When the login expires, AWS calls fail on credentials: run step 3 again. A fork in another
+  account or region changes the profile name, the endpoint and `AWS_REGION` in `.mcp.json`.
+
 ## Scripts
 
 | Script                                  | What                                                          |
