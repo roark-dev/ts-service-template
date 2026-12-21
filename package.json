@@ -98,7 +98,7 @@
     "knip": "^6.27.0",
     "lint-staged": "17.7.0",
     "lucide-react": "1.91.0",
-    "msw": "2.15.0",
+    "msw": "3.0.10",
     "npm-run-all2": "^9.0.2",
     "oxlint": "^1.74.0",
     "oxlint-tsgolint": "7.0.2009",
