@@ -68,7 +68,7 @@
     "@hookform/resolvers": "7.0.16",
     "@ianvs/prettier-plugin-sort-imports": "4.7.1",
     "@playwright/test": "1.66.0",
-    "@stryker-mutator/core": "^9.6.1",
+    "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^9.6.1",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-query": "5.108.7",
