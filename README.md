@@ -243,6 +243,19 @@ dependencies for everything the API, worker or MCP process imports.
 6. Keep the ratchets: if a coverage floor blocks you, the answer is a test or
    an extracted shell with a justification — never a lowered number (ADR-0003).
 
+## MCP servers
+
+`.mcp.json` lists the MCP servers every Claude Code session in this repo gets; Claude Code asks
+once before starting them. Add a shared server there, and a personal one with
+`claude mcp add --scope local` (or `--scope user` for every project).
+
+- **aws**: the AWS MCP Server, through AWS's signing proxy. It needs `uv` and AWS CLI 2.32+
+  credentials (`aws login`, or `AWS_PROFILE` to pick a profile; default `default`). It runs
+  `--read-only`: AWS docs search, skills and region availability, no calls against the account.
+  To let a session run AWS API calls, add your own entry without `--read-only`, backed by a
+  profile whose IAM policy allows only what it should do.
+  It points at `us-east-1`; a fork in another region changes the endpoint and `AWS_REGION`.
+
 ## Scripts
 
 | Script                                  | What                                                          |
