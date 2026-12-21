@@ -250,10 +250,10 @@ once before starting them. Add a shared server there, and a personal one with
 `claude mcp add --scope local` (or `--scope user` for every project).
 
 - **aws**: the AWS MCP Server, through AWS's signing proxy. It needs `uv` and AWS CLI 2.32+
-  credentials (`aws login`, or `AWS_PROFILE` to pick a profile; default `default`). It runs
-  `--read-only`: AWS docs search, skills and region availability, no calls against the account.
-  To let a session run AWS API calls, add your own entry without `--read-only`, backed by a
-  profile whose IAM policy allows only what it should do.
+  credentials (`aws login`, or `AWS_PROFILE` to pick a profile; default `default`). It has read
+  and write access: besides AWS docs it runs AWS API calls (`run_script`), so a session can do
+  whatever that profile's IAM policy allows. Point `AWS_PROFILE` at a profile scoped to this
+  project's account.
   It points at `us-east-1`; a fork in another region changes the endpoint and `AWS_REGION`.
 
 ## Scripts
