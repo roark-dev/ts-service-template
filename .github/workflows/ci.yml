@@ -28,7 +28,7 @@ jobs:
       matrix:
         scripts: [lint, typecheck knip format:check]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - run: npx npm-run-all --print-label --parallel ${{ matrix.scripts }}
 
@@ -40,7 +40,7 @@ jobs:
       matrix:
         suite: [api, web]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - run: npm run test:${{ matrix.suite }}
 
@@ -59,7 +59,7 @@ jobs:
           -e POSTGRES_DB=test -e POSTGRES_USER=app -e POSTGRES_PASSWORD=test
           public.ecr.aws/docker/library/postgres:18
           > "$RUNNER_TEMP/pg.log" 2>&1 &
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       # The deployment artifact is part of the gate: prove the emit config
       # (tsconfig.build.json) actually builds, not just that --noEmit passes.
@@ -69,7 +69,7 @@ jobs:
       - name: Read Playwright version
         id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
@@ -96,7 +96,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build --provenance=false -t ts-service-template-ci .
       - run: bash infra/smoke.sh ts-service-template-ci
       - run: bash infra/test-caddy.sh
@@ -163,7 +163,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup
