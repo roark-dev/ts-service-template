@@ -1,5 +1,5 @@
 # Keep the build context small and deterministic: the Dockerfile COPYs only
-# package files, tsconfigs, src/, and migrations — but without this file the
+# package files, tsconfigs, web/, src/, and the server adapter — but without this file the
 # whole directory (node_modules, .git, local .env) still ships to the daemon.
 .git
 node_modules
@@ -12,7 +12,11 @@ reports
 .env.*
 *.log
 .DS_Store
-web
 .tanstack
 test-results
 playwright-report
+web/dist
+web/.tanstack
+web/coverage
+web/node_modules
+web/.env*

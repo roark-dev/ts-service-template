@@ -263,6 +263,10 @@ once before starting them. Add a shared server there, and a personal one with
   When the login expires, AWS calls fail on credentials: run step 3 again. A fork in another
   account or region changes the profile name, the endpoint and `AWS_REGION` in `.mcp.json`.
 
+## AWS deployment
+
+Merging to `main` runs CI. AWS releases are off by default. After the [first manual deployment](docs/aws-deployment.md), you can [enable automatic releases](docs/aws-deployment.md#automatic-releases-from-main) with a GitHub OIDC role and three repository variables. Provisioning, infrastructure changes and teardown stay manual.
+
 ## Scripts
 
 | Script                                  | What                                                          |

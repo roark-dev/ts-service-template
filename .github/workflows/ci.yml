@@ -13,7 +13,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never interrupt an active main release with a newer push.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The static half of `check`: exactly the scripts `check:static` runs, split
@@ -89,11 +90,73 @@ jobs:
   # Prove the shipped container: multi-stage build, --omit=dev runtime install
   # (the phantom-dependency ban's promise, exercised for real), migrations COPY.
   docker:
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      image: ${{ steps.save.outputs.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t ts-service-template-ci .
+      - run: docker build --provenance=false -t ts-service-template-ci .
+      - run: bash infra/smoke.sh ts-service-template-ci
+      - run: bash infra/test-caddy.sh
+
+      - name: Save the tested image for this release
+        id: save
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+        run: |
+          echo "image=$(docker image inspect -f '{{.Id}}' ts-service-template-ci)" >> "$GITHUB_OUTPUT"
+          docker save -o "$RUNNER_TEMP/release.tar" ts-service-template-ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        if: steps.save.outcome == 'success'
+        with:
+          name: release-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    needs: [static, unit, e2e, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.docker.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+      - name: Verify image identity and reject superseded commits
+        env:
+          EXPECTED_IMAGE: ${{ needs.docker.outputs.image }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker load -i "$RUNNER_TEMP/release/release.tar"
+          test "$(docker image inspect -f '{{.Id}}' ts-service-template-ci)" = "$EXPECTED_IMAGE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ fromJSON(vars.DEPLOY_TARGET).region }}
+          allowed-account-ids: ${{ fromJSON(vars.DEPLOY_TARGET).account }}
+          role-session-name: release-${{ github.run_id }}
+      - name: Publish by digest and verify the Caddy cutover
+        env:
+          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+          DEPLOY_TARGET: ${{ vars.DEPLOY_TARGET }}
+        run: node scripts/ci-aws.mjs
 
   commitlint:
     if: github.event_name == 'pull_request'
