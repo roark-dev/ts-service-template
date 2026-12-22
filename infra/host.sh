@@ -8,6 +8,19 @@ cloud-init status --wait >/dev/null
 systemctl is-active docker >/dev/null
 install -d -m 755 /opt/service
 cd /opt/service
+# Only the first, unconfirmed release uses a symlink. A committed config
+# is a regular file, even if the process died immediately after the rename.
+mkdir -p edge
+discard_first() {
+  local id
+  id=$(docker ps -aq --no-trunc --filter 'name=^/service-edge$' --filter "label=deployment=$PREFIX")
+  if [[ -n $id ]]; then docker rm -f "$id"; fi
+  rm -f edge/Caddyfile edge/candidate
+}
+if [[ -L edge/Caddyfile ]]; then
+  [[ $(readlink edge/Caddyfile) == candidate ]]
+  discard_first
+fi
 export DOCKER_CONFIG
 DOCKER_CONFIG=$(mktemp -d)
 trap 'rm -f "$DOCKER_CONFIG/config.json"; rmdir "$DOCKER_CONFIG"' EXIT
@@ -44,7 +57,6 @@ await db.query("SELECT 1");
 await db.end();'
 
 # The committed config is also the recovery point on a host restart.
-mkdir -p edge
 old=
 slot=blue
 api=3000
@@ -64,15 +76,12 @@ remove_slot() {
 }
 switched=false
 rollback() {
-  if [[ $switched == true ]]; then
-    if [[ -n $old ]]; then
-      # Leave both slots available for repair if Caddy cannot restore traffic.
-      reload Caddyfile || exit 1
-    else
-      docker rm -f service-edge
-    fi
+  if [[ -L edge/Caddyfile ]]; then
+    discard_first
+  elif [[ $switched == true && -n $old ]]; then
+    # Leave both slots available for repair if Caddy cannot restore traffic.
+    reload Caddyfile || exit 1
   fi
-  if [[ -z $old ]]; then rm -f edge/Caddyfile; fi
   rm -f edge/candidate
   remove_slot "$slot"
 }
@@ -106,24 +115,35 @@ if [[ -n $old ]]; then
   switched=true
   reload candidate
 else
-  cp edge/candidate edge/Caddyfile
-  docker run -d --name service-edge --network host --restart unless-stopped \
+  ln -s candidate edge/Caddyfile
+  # If SSM is killed, the proxy itself expires the unconfirmed first release.
+  docker run -d --name service-edge --label "deployment=$PREFIX" --network host --restart no \
     -v "$PWD/edge:/etc/edge:ro" -v service-caddy:/data public.ecr.aws/docker/library/caddy:2-alpine \
-    caddy run --config /etc/edge/Caddyfile --adapter caddyfile
+    sh -ec '
+      config=/etc/edge/Caddyfile
+      if [ -L "$config" ]; then
+        (sleep 300; if [ -L "$config" ]; then caddy stop; fi) &
+      fi
+      exec caddy run --config "$config" --adapter caddyfile
+    '
 fi
-switched=true
 # A second SSM invocation confirms the exact release from outside the host.
 for attempt in {1..120}; do
   [[ -f verified-$RELEASE_ID ]] && break
   sleep 2
 done
 test -f "verified-$RELEASE_ID"
-mv edge/candidate edge/Caddyfile
+if [[ -z $old ]]; then docker update --restart unless-stopped service-edge; fi
+mv -f edge/candidate edge/Caddyfile
 trap - ERR
-rm -f "verified-$RELEASE_ID"
+# Routing is committed. Report cleanup problems without failing the release.
+warn() { echo "WARNING: release committed, cleanup failed for $1" >&2; }
+rm -f "verified-$RELEASE_ID" || warn confirmation
 if [[ -n $old ]]; then
   sleep 15
-  docker stop --time 30 "service-web-$old"
-  docker stop --time 30 "service-api-$old"
-  remove_slot "$old"
+  for container in "service-web-$old" "service-api-$old"; do
+    docker stop --time 30 "$container" || warn "$container stop"
+    docker rm -f "$container" || warn "$container removal"
+  done
+  docker network rm "service-$old" || warn "service-$old network"
 fi

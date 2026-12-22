@@ -16,11 +16,21 @@ until docker exec "$net-db" pg_isready -h 127.0.0.1 -U postgres; do
   (( ++timeout_cmd < 60 )) || exit 1
   sleep 1
 done
-sed -e 's/__API_PASSWORD__/testapi/g' -e 's/__MIGRATOR_PASSWORD__/testmigration/g' infra/bootstrap.sql |
-  docker exec -i "$net-db" psql -X -v ON_ERROR_STOP=1 -U postgres -d app
-export DATABASE_URL="postgres://migrator:testmigration@$net-db/app"
+export API_PASSWORD MIGRATOR_PASSWORD
+API_PASSWORD=$(openssl rand -hex 24)
+MIGRATOR_PASSWORD=$(openssl rand -hex 24)
+node --input-type=module -e '
+  import { bootstrapSql } from "./scripts/aws-release.mjs";
+  process.stdout.write(bootstrapSql(role => process.env[role.toUpperCase() + "_PASSWORD"]));
+' | docker exec -i "$net-db" psql -X -v ON_ERROR_STOP=1 -U postgres -d app
+export DATABASE_URL="postgres://migrator:$MIGRATOR_PASSWORD@$net-db/app"
 docker run --rm --network "$net" -e DATABASE_URL "$image" node dist/infra/db/migrate.js
-export DATABASE_URL="postgres://api:testapi@$net-db/app"
+export DATABASE_URL="postgres://api:$API_PASSWORD@$net-db/app"
+docker run --rm --network "$net" -e DATABASE_URL "$image" node --input-type=module -e '
+  import pg from "pg";
+  const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+  await db.end();'
 docker run --rm -d --network "$net" --name "$net-api" --network-alias api \
   -e DATABASE_URL -e APP_ORIGIN=https://test.example.org -e BETTER_AUTH_SECRET="$(openssl rand -hex 32)" "$image"
 docker run --rm -d --network "$net" --name "$net-web" -e APP_ORIGIN=https://test.example.org \

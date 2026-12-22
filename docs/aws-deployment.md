@@ -57,7 +57,7 @@ The plan reads caller identity, regional PostgreSQL options and regional CloudFo
 | [Storage](../infra/storage.json) | Private encrypted S3 bucket with public access blocked and a policy denying insecure transport                                                                                                                                            |
 | [Access](../infra/access.json)   | Host access to three deployment secrets and objects under app/ in that bucket                                                                                                                                                             |
 
-The runner uses the host as a temporary [SSM tunnel](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html) to initialize API and migration roles over verified TLS. The master secret stays with the provisioning identity. The host retrieves deployment secrets and probes S3. The API and web containers use a private Docker bridge per release with IMDSv2 required and a response hop limit of one. The API receives its own database URL and auth secret. FILE_BUCKET identifies the bucket only. A fork that needs direct AWS calls must provide separate scoped workload credentials. Only HTTP and HTTPS are open publicly. There is no NAT gateway, queue or Lambda.
+The runner uses the host as a temporary [SSM tunnel](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html) to initialize API and migration roles over verified TLS. The master secret stays with the provisioning identity. The runner generates salted SCRAM-SHA-256 verifiers locally so bootstrap SQL contains no plaintext role passwords. Restrict database log access because verifiers are still sensitive. The host retrieves deployment secrets and probes S3. The API and web containers use a private Docker bridge per release with IMDSv2 required and a response hop limit of one. The API receives its own database URL and auth secret. FILE_BUCKET identifies the bucket only. A fork that needs direct AWS calls must provide separate scoped workload credentials. Only HTTP and HTTPS are open publicly. There is no NAT gateway, queue or Lambda.
 
 ## Connect Cloudflare manually
 
@@ -85,6 +85,8 @@ The [host release](../infra/host.sh) pulls by digest, tests S3 write/read/delete
 The migration runner applies every pending migration before starting the new containers. Developers are responsible for backward compatibility with the running version. The runner does not check it. Add new columns first, switch readers and writers in a later release, then remove obsolete columns only once the rollback version no longer uses them. Avoid long table locks.
 
 The host starts the inactive API and SSR pair after migrations finish. Each pair has its own Docker network and local ports (blue 3000/5173, green 3001/5174). Caddy proxies `/api`, `/trpc`, their subpaths and `/health` to the API. All other paths go to SSR. The CLI checks the public health response and HTML for the new release ID before sending a second SSM command to confirm. Keep the CLI running. Without confirmation within four minutes of switching, the host restores the previous Caddy configuration or removes the unverified first deployment. After confirmation it allows 15 seconds for requests to finish, then stops the old web and API containers with a 30-second timeout each.
+
+On first launch Caddy starts with automatic restarts disabled. If the deployment process dies before confirmation, Caddy stops serving within five minutes. Retry the same command to remove the interrupted first proxy and start over. After confirmation the host enables restarts and atomically replaces the temporary symlink with the committed configuration. If old containers fail to stop or cleanup fails, the new release stays active. Inspect the SSM command for warnings and check the inactive containers and network.
 
 If rollback itself fails, inspect the SSM invocation, both container pairs and `/opt/service/edge/Caddyfile` before retrying. A host failure can interrupt both versions. Keep authentication and example task checks in application tests. The deployment requires only migrations, database connectivity, API health and rendered HTML.
 
@@ -197,6 +199,8 @@ Normal releases leave the templates alone. For an existing deployment, edit one 
 npm run deploy:aws -- "${deploy[@]}" --update access
 npm run deploy:aws -- "${deploy[@]}" --update access --approve "$reviewed_arn"
 ```
+
+Initial provisioning resolves the Amazon Linux 2023 public parameter once and saves the AMI ID in the manifest before creating the core stack. Core updates keep that ID. For older stacks the runner uses the previously resolved ID from CloudFormation. Host replacement requires separate planning.
 
 Updates reuse existing parameters and permit only in-place modifications. They can still interrupt service. The CLI refuses additions, removals and possible replacements. It checks the original physical inventory before and after execution and saves the approved update timestamp. If execution is interrupted, inspect stack events and verify ownership before proceeding. Keep the manifest backed up.
 

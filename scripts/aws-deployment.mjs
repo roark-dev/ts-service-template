@@ -1,5 +1,10 @@
 import { randomBytes } from 'node:crypto';
 
+export function imageId(value) {
+  if (typeof value !== 'string' || !/^ami-[0-9a-f]{17}$/.test(value)) throw Error('Invalid AMI ID');
+  return value;
+}
+
 export function createDeployment({ account, region, project, stage }) {
   const prefix = [project, stage, randomBytes(6).toString('hex')].join('-');
   if (

@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { execFileSync, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, createHmac, pbkdf2Sync, randomBytes, randomUUID } from 'node:crypto';
 import { resolve4, resolve6 } from 'node:dns/promises';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -20,18 +20,31 @@ async function until(description, check, attempts = 120) {
   );
 }
 
+// PostgreSQL SCRAM-SHA-256 for the generated ASCII-only role passwords.
+// Errors can log the entire SQL batch. Never interpolate a plaintext credential.
+export function bootstrapSql(passwordFor) {
+  return readFileSync('infra/bootstrap.sql', 'utf8').replace(
+    /__(API|MIGRATOR)_PASSWORD__/g,
+    (_, role) => {
+      const password = passwordFor(role.toLowerCase());
+      if (typeof password !== 'string' || !/^[a-zA-Z0-9]{48}$/.test(password))
+        throw Error('Unexpected database credential format');
+      const salt = randomBytes(16);
+      const iterations = 4096;
+      const salted = pbkdf2Sync(password, salt, iterations, 32, 'sha256');
+      const key = (label) => createHmac('sha256', salted).update(label).digest();
+      const stored = createHash('sha256').update(key('Client Key')).digest('base64');
+      const server = key('Server Key').toString('base64');
+      return `SCRAM-SHA-256$${iterations}:${salt.toString('base64')}$${stored}:${server}`;
+    },
+  );
+}
+
 async function bootstrap({ c, aws, out, saved }) {
   const { default: pg } = await import('pg');
   const get = (id) => aws('secretsmanager', 'get-secret-value', '--secret-id', id).SecretString;
   const master = JSON.parse(get(out.MasterSecret));
-  const sql = readFileSync('infra/bootstrap.sql', 'utf8').replace(
-    /__(API|MIGRATOR)_PASSWORD__/g,
-    (_, role) => {
-      const secret = get(saved.prefix + '/' + role.toLowerCase());
-      if (!/^[a-zA-Z0-9]{48}$/.test(secret)) throw Error('Unexpected database credential format');
-      return secret;
-    },
-  );
+  const sql = bootstrapSql((role) => get(saved.prefix + '/' + role));
   const response = await globalThis.fetch(
     'https://truststore.pki.rds.amazonaws.com/' + c.region + '/' + c.region + '-bundle.pem',
   );
@@ -189,14 +202,16 @@ async function rollout(ctx, image) {
   await until(
     'host release',
     async () => {
-      const status = aws(
+      const invocation = aws(
         'ssm',
         'list-command-invocations',
         '--command-id',
         id,
         '--instance-id',
         out.Instance,
-      ).CommandInvocations[0]?.Status;
+        '--details',
+      ).CommandInvocations[0];
+      const status = invocation?.Status;
       if (status === 'InProgress' && !confirmed && (await verified(ctx.c, releaseId))) {
         log('Confirming public HTTPS', send('touch /opt/service/verified-' + releaseId));
         confirmed = true;
@@ -206,6 +221,12 @@ async function rollout(ctx, image) {
         throw Error(
           'SSM release ' + id + ' ' + status + '. Inspect the invocation before retrying.',
         );
+      if (
+        invocation.CommandPlugins?.some((plugin) =>
+          plugin.Output?.includes('WARNING: release committed'),
+        )
+      )
+        log('Warning: release committed but cleanup failed. Inspect SSM command', id);
       return true;
     },
     245,

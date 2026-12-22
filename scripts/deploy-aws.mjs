@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { cli } from './aws-cli.mjs';
-import { createDeployment, dataResources, recordStack } from './aws-deployment.mjs';
+import { createDeployment, dataResources, imageId, recordStack } from './aws-deployment.mjs';
 import { release } from './aws-release.mjs';
 import { updateStack } from './aws-update.mjs';
 import { releaseTarget } from './ci-aws.mjs';
@@ -137,8 +137,18 @@ export function provision(c, saved, aws, persist) {
     let id = existing?.id ?? saved.pending[layer];
     if (!id) {
       const values = { Prefix: saved.prefix };
-      if (layer === 'core')
-        Object.assign(values, { EngineVersion: saved.engine, BackupDays: String(c.days) });
+      if (layer === 'core') {
+        if (!saved.ami) {
+          const path = '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64';
+          saved.ami = imageId(aws('ssm', 'get-parameter', '--name', path).Parameter.Value);
+          persist();
+        }
+        Object.assign(values, {
+          Image: imageId(saved.ami),
+          EngineVersion: saved.engine,
+          BackupDays: String(c.days),
+        });
+      }
       if (layer === 'access')
         Object.assign(values, { HostRole: outputs.RoleName, BucketName: outputs.BucketName });
       if (Object.values(values).some((v) => !v)) throw Error('Missing stack output for ' + name);

@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { dataResources, recordStack } from './aws-deployment.mjs';
+import { dataResources, imageId, recordStack } from './aws-deployment.mjs';
+
+// Legacy stacks store an SSM path. Reusing the path would resolve today's AMI.
+export function updateParameter({ ParameterKey, ParameterValue, ResolvedValue }) {
+  if (ParameterKey === 'Image')
+    return { ParameterKey, ParameterValue: imageId(ResolvedValue ?? ParameterValue) };
+  return { ParameterKey, UsePreviousValue: true };
+}
 
 // Only in-place changes can preserve the manifest's physical ownership guarantees.
 export function updateStack({ update: layer, approve }, saved, aws, persist, log, body) {
@@ -22,10 +29,7 @@ export function updateStack({ update: layer, approve }, saved, aws, persist, log
   const stack = inspect(expected.updated);
   let arn = approve;
   if (!arn) {
-    const params = stack.Parameters.map(({ ParameterKey }) => ({
-      ParameterKey,
-      UsePreviousValue: true,
-    }));
+    const params = stack.Parameters.map(updateParameter);
     arn = cf(
       'create-change-set',
       '--change-set-type',

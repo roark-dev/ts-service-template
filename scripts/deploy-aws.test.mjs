@@ -1,8 +1,36 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDeployment } from './aws-deployment.mjs';
+import { bootstrapSql } from './aws-release.mjs';
+import { updateParameter } from './aws-update.mjs';
 import { configure, provision, template, preflight } from './deploy-aws.mjs';
 import { teardown } from './teardown-aws.mjs';
+
+await test('bootstrap sends independent SCRAM verifiers and no plaintext passwords', () => {
+  const password = 'a'.repeat(48);
+  const sql = bootstrapSql(() => password);
+  assert.ok(!sql.includes(password));
+  const values = [...sql.matchAll(/PASSWORD '([^']+)'/g)].map((m) => m[1]);
+  assert.equal(new Set(values).size, 2);
+  for (const value of values)
+    assert.match(
+      value,
+      /^SCRAM-SHA-256\$4096:[A-Za-z0-9+/]{22}==\$[A-Za-z0-9+/]{43}=:[A-Za-z0-9+/]{43}=$/,
+    );
+  assert.throws(() => bootstrapSql(() => 'invalid'), /credential format/);
+});
+
+await test('core updates pin the original resolved image even for legacy SSM parameters', () => {
+  const ami = 'ami-0123456789abcdef0';
+  const key = { ParameterKey: 'Image' };
+  const pinned = { ...key, ParameterValue: ami };
+  assert.deepEqual(updateParameter(pinned), pinned);
+  assert.deepEqual(
+    updateParameter({ ...key, ParameterValue: '/latest', ResolvedValue: ami }),
+    pinned,
+  );
+  assert.throws(() => updateParameter({ ...key, ParameterValue: '/latest' }), /AMI/);
+});
 
 const args = [
   '--profile',
@@ -54,12 +82,18 @@ await test('disposable stack creation, resume, repeat deployment and exact purge
   const stacks = new Map();
   const deleted = [];
   const calls = [];
+  let lookups = 0;
   let interrupted = true;
   let extra = false;
   let occupied = false;
   let images = [];
   let dbId = 'db-123';
   function aws(service, action, ...params) {
+    if (service === 'ssm') {
+      assert.equal(action, 'get-parameter');
+      lookups++;
+      return { Parameter: { Value: 'ami-0123456789abcdef0' } };
+    }
     if (service === 'sts') return { Account: config.account };
     if (service === 'rds')
       return { DBInstances: [{ DeletionProtection: false, DbiResourceId: dbId }] };
@@ -87,6 +121,15 @@ await test('disposable stack creation, resume, repeat deployment and exact purge
       const id = 'arn:aws:cloudformation:us-east-1:123456789012:stack/' + name + '/uuid';
       assert.ok(!stacks.has(id));
       const body = JSON.parse(input('template-body'));
+      if (name.endsWith('-core')) {
+        assert.equal(body.Parameters.Image.Type, 'AWS::EC2::Image::Id');
+        assert.equal(calls.at(-1).ami, 'ami-0123456789abcdef0');
+        assert.ok(
+          JSON.parse(input('parameters')).some(
+            (p) => p.ParameterKey === 'Image' && p.ParameterValue === saved.ami,
+          ),
+        );
+      }
       const stack = {
         StackId: id,
         StackName: name,
@@ -131,6 +174,7 @@ await test('disposable stack creation, resume, repeat deployment and exact purge
   run();
   run();
   assert.equal(stacks.size, 3);
+  assert.equal(lookups, 1);
   const destroy = (flags) =>
     teardown(
       [...args, ...flags],
